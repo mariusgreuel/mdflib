@@ -1,0 +1,92 @@
+# Decisions
+
+Record of how the requirements in [mdflib-core-requirements.md](mdflib-core-requirements.md)
+were interpreted and which design choices were made. Add new entries at the end of the
+relevant section; do not silently change existing ones — mark them *superseded* instead.
+
+## 1. Clarified requirements (agreed with the project owner)
+
+| # | Topic | Decision |
+|---|---|---|
+| R1 | "Fallback to C++ standard library only" | Applies to **file I/O**: memory mapping (Win32 / POSIX) where available, otherwise buffered `std::ifstream`. Third-party libraries (zlib-ng, zstd, lz4, pugixml) are **always required**. |
+| R2 | Writing scope (v1) | Create new **MDF 3.3** and **MDF 4.x** files, including **compressed** data (DZ/HL; Deflate, ZStd, LZ4, each with or without transposition). |
+| R3 | Writing — out of scope for v1 | Streaming append / unfinalized files; modifying existing files. The design must not preclude adding them later. |
+| R4 | Reading scope (v1) | Sorted **and unsorted** files. |
+| R5 | Reading — deferred | Column storage (MDF 4.2+), repair of unfinalized files, events (EV), attachments (AT), sample reduction (SR), bus logging. The parser must skip these gracefully and log what it skipped. |
+| R6 | Third-party libraries | git submodules: zlib-ng, zstd, lz4, pugixml, googletest. |
+| R7 | Cancellation token | `std::stop_token` (C++20). |
+| R8 | Data access API | Range reads (into `std::vector` or caller-provided `std::span`; raw, physical or text values) **plus** chunked streaming over the same engine; several channels of one channel group can be read in one pass. |
+| R9 | MDF4 output version | 4.10 by default; automatically raised to 4.30 if a 4.30 feature is used (ZStd/LZ4). Can be overridden. |
+| R10 | Build outputs / toolchains | Static and shared (`BUILD_SHARED_LIBS`), CMake install + package config. MSVC 2022+, GCC 13+, Clang 17+ / AppleClang 15+. |
+
+## 2. Design decisions
+
+### D1 — Version-neutral internal model
+MDF3 and MDF4 parsers both produce one internal model (`mdf::detail::model`). The public API
+wraps only that model, so it is identical for both versions (requirement: unified interface,
+MDF3/MDF4 hidden in `detail`).
+
+### D2 — Error handling
+- Fatal errors throw `mdf::Error`, derived from `std::system_error`, carrying a
+  `std::error_code` and optionally the file offset.
+- OS errors keep their original code: `GetLastError()` → `std::system_category()`,
+  POSIX syscalls `errno` → `std::system_category()`, C/C++ library `errno` →
+  `std::generic_category()`. They are never translated into mdflib codes.
+- mdflib's own failures use `mdf::errc` with `mdf::mdf_category()`.
+- `std::ifstream` provides no error code. On open failure the `errno` set by the C runtime is
+  used if non-zero, otherwise `mdf::errc::io_error`. A short read always reports `io_error`.
+- Cancellation throws `mdf::OperationCancelled` (`errc::operation_cancelled`).
+- Non-fatal problems (unknown blocks, recoverable format violations, fallbacks) go to the
+  `mdf::Logger` interface and never throw.
+
+### D3 — Exported classes avoid STL members
+Classes exported from the shared library hold no STL members (MSVC C4251). Example:
+`mdf::Error` stores the offset as `uint64_t` + `bool`, not `std::optional`. Public classes
+with state will use the pimpl idiom.
+
+### D4 — File access
+- `IoMode::automatic` maps on 64-bit platforms and falls back to buffered I/O if mapping
+  fails (logged at `info`). 32-bit builds use buffered I/O by default (address space).
+- The whole file is mapped read-only; the OS pages it in on demand, so files larger than RAM
+  work. Known limitation: if another process truncates a mapped file, access faults
+  (SIGBUS / access violation). `IoMode::buffered` is the documented workaround.
+
+### D5 — Third-party integration
+- zstd, lz4 and pugixml are compiled as CMake OBJECT libraries from their sources and become
+  part of the mdflib binary.
+- zlib-ng is built via its own CMake project as a static library using the **native `zng_*`
+  API** (not zlib-compat), so it cannot clash with a system zlib in the consumer's process.
+- All third-party code is built with hidden symbol visibility; zstd/lz4 visibility macros are
+  set to empty. Linux shared builds also link with `--exclude-libs,ALL`. Verified on Windows:
+  the DLL exports only mdflib symbols.
+- A static mdflib cannot absorb the zlib-ng archive, so the install ships it and
+  `mdflibConfig.cmake` defines the imported target `mdflib::zlibng_static`.
+- XML library: pugixml (fast DOM, single source file). Deflate: zlib-ng (faster than zlib).
+
+### D6 — Testability of internals
+All implementation sources compile once into the OBJECT library `mdflib_obj`. The public
+library and the internal unit tests both link those objects, so `mdf::detail` code is testable
+even when mdflib is built as a DLL. A separate test target (`mdf_api_tests`) links only the
+public `mdflib::mdflib`.
+
+### D7 — Bit extraction semantics
+Implemented exactly as ASAM MDF 4.3 §6.26.5.2: take `ceil((bit_offset + bit_count) / 8)`
+bytes, reverse them for big-endian, shift right by `bit_offset`, mask. Values may span 9 bytes
+(bit offset 7, 64 bits). MDF3 start bits are split into byte and bit offset
+(`BitLayout::from_bit_position`) and decoded the same way.
+
+### D8 — Compiler minimum raised to GCC 13 / Clang 17
+GCC 12 lacks `std::format`, which mdflib uses for messages. (Supersedes the GCC 12+/Clang 16+
+originally planned.)
+
+### D9 — Dependency versions
+Submodules are pinned to release tags at least two weeks old when chosen:
+zlib-ng 2.3.3, zstd v1.5.7, lz4 v1.11.1, pugixml v1.16, googletest v1.18.0.
+(zstd v1.6.0 was skipped because it had only just been released.)
+
+### D10 — Strings
+All public strings are UTF-8 `std::string`. MDF3 texts (Latin-1 / code page) are converted
+to UTF-8 when read. Paths are `std::filesystem::path`.
+
+### D11 — Time
+Absolute times use `std::chrono::time_point<std::chrono::system_clock, std::chrono::nanoseconds>`.

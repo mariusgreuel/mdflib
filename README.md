@@ -2,8 +2,8 @@
 
 C++20 library for reading and writing ASAM MDF 3.x and 4.x measurement files.
 
-> Status: early development (project scaffolding). See
-> [docs/mdflib-core-requirements.md](docs/mdflib-core-requirements.md) for the goals.
+> Status: early development. Requirements, decisions, architecture, roadmap and the
+> development guide are in [docs/](docs/README.md).
 
 ## Getting the sources
 
