@@ -162,3 +162,11 @@ change against real files manually.
 - `tests/support/recording_logger.hpp`: `RecordingLogger` with `Count(text, min_severity)`.
 - GCC note: give struct members used with designated initializers a default member
   initializer (`{}`), otherwise `-Wmissing-field-initializers` fires.
+
+## Reference material
+
+`_old/mdflib_v0/` (git-ignored, will be deleted eventually) holds an earlier draft of the
+library. It may be consulted to cross-check block layouts or behaviour. The specifications in
+`docs/` remain authoritative, and the draft may contain bugs. Its code must not be committed or
+copied. Only the data files in `_old/mdflib_v0/tests/` (`compare_*_expected.dat/.mf4`: MDF 3.10,
+3.30, 4.00, 4.10, written by other tools) may be copied to `tests/data/` for verification.
