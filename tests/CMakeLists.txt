@@ -20,7 +20,7 @@ function(mdf_add_test name)
         target_link_libraries(${name} PRIVATE mdflib::mdflib)
     else()
         mdf_link_internals(${name} PRIVATE)
-        target_include_directories(${name} PRIVATE "${PROJECT_SOURCE_DIR}/src")
+        target_include_directories(${name} PRIVATE "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
         # Consume the objects as if statically linked (no dllimport).
         target_compile_definitions(${name} PRIVATE MDF_STATIC_DEFINE)
     endif()
@@ -34,6 +34,12 @@ function(mdf_add_test name)
 endfunction()
 
 mdf_add_test(mdf_unit_tests SOURCES
+    unit/bit_field_test.cpp
+    unit/byte_io_test.cpp
+    unit/endian_test.cpp
+    unit/error_logger_test.cpp
+    unit/file_source_test.cpp
+    unit/float16_test.cpp
     unit/platform_test.cpp
     unit/thirdparty_test.cpp
 )

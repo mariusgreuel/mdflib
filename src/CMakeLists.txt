@@ -11,7 +11,12 @@ configure_file("${PROJECT_SOURCE_DIR}/cmake/version.hpp.in"
 # tests can exercise mdf::detail internals regardless of BUILD_SHARED_LIBS.
 # ---------------------------------------------------------------------------
 add_library(mdflib_obj OBJECT
+    error.cpp
+    logger.cpp
     version.cpp
+    detail/io/buffered_file.cpp
+    detail/io/file_source.cpp
+    detail/io/mapped_file.cpp
 )
 
 target_include_directories(mdflib_obj

@@ -28,7 +28,8 @@ consumers need nothing but mdflib itself.
 
 ## Building
 
-Requirements: CMake 3.25+, Ninja, and MSVC 2022+, GCC 12+ or Clang 16+.
+Requirements: CMake 3.25+, Ninja, and MSVC 2022+, GCC 13+ or Clang 17+ / AppleClang 15+
+(`std::format` is required).
 
 ```sh
 cmake --preset linux-gcc-debug        # or windows-msvc-debug, macos-debug, ...
