@@ -1,0 +1,15 @@
+@PACKAGE_INIT@
+
+if(NOT @MDF_CONFIG_SHARED@ AND NOT TARGET mdflib::zlibng_static)
+    add_library(mdflib::zlibng_static STATIC IMPORTED)
+    file(GLOB _mdf_dep_files "${CMAKE_CURRENT_LIST_DIR}/mdflibDependencies-*.cmake")
+    foreach(_mdf_dep_file IN LISTS _mdf_dep_files)
+        include("${_mdf_dep_file}")
+    endforeach()
+    unset(_mdf_dep_files)
+    unset(_mdf_dep_file)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/mdflibTargets.cmake")
+
+check_required_components(mdflib)

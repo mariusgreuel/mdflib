@@ -1,0 +1,7 @@
+/build/
+/install/
+/out/
+/.vs/
+/.cache/
+CMakeUserPresets.json
+compile_commands.json

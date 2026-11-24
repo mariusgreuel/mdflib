@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.preset }}${{ matrix.shared == 'ON' && ' (shared)' || '' }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, preset: windows-msvc-debug,   shared: OFF }
+          - { os: windows-latest, preset: windows-msvc-release, shared: ON  }
+          - { os: ubuntu-24.04,   preset: linux-gcc-debug,      shared: OFF }
+          - { os: ubuntu-24.04,   preset: linux-gcc-release,    shared: ON  }
+          - { os: ubuntu-24.04,   preset: linux-gcc-asan,       shared: OFF }
+          - { os: ubuntu-24.04,   preset: linux-clang-debug,    shared: OFF }
+          - { os: ubuntu-24.04,   preset: linux-clang-release,  shared: ON  }
+          - { os: macos-latest,   preset: macos-debug,          shared: OFF }
+          - { os: macos-latest,   preset: macos-release,        shared: ON  }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Ninja (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Install Ninja (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Set up MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} -DBUILD_SHARED_LIBS=${{ matrix.shared }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }}
+
+      - name: Install
+        run: cmake --install build/${{ matrix.preset }} --prefix install/${{ matrix.preset }}
+
+      - name: Package consumer test
+        if: matrix.preset != 'linux-gcc-asan'
+        shell: bash
+        run: |
+          build_type=$(sed -n 's/^CMAKE_BUILD_TYPE:STRING=//p' build/${{ matrix.preset }}/CMakeCache.txt)
+          cmake -S tests/package -B build/package -G Ninja \
+                -DCMAKE_BUILD_TYPE="$build_type" \
+                -DCMAKE_PREFIX_PATH="$PWD/install/${{ matrix.preset }}"
+          cmake --build build/package
+          ctest --test-dir build/package --output-on-failure
+
+  big-endian:
+    name: s390x (big-endian, QEMU)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install cross toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-s390x-linux-gnu qemu-user
+
+      - name: Configure
+        run: >
+          cmake -S . -B build/s390x -G Ninja
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/s390x-linux-gnu.cmake
+          -DMDF_TEST_EXPECT_BIG_ENDIAN=ON
+
+      - name: Build
+        run: cmake --build build/s390x
+
+      - name: Test
+        run: ctest --test-dir build/s390x --output-on-failure

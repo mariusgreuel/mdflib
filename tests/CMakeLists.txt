@@ -1,0 +1,43 @@
+block(SCOPE_FOR VARIABLES)
+    set(BUILD_SHARED_LIBS OFF)
+    set(INSTALL_GTEST OFF)
+    set(BUILD_GMOCK ON)
+    set(gtest_force_shared_crt ON)
+    add_subdirectory("${MDF_EXTERNAL_DIR}/googletest"
+                     "${PROJECT_BINARY_DIR}/external/googletest" EXCLUDE_FROM_ALL SYSTEM)
+endblock()
+
+include(GoogleTest)
+
+# mdf_add_test(<name> SOURCES ... [PUBLIC_API])
+#   Default: links the implementation objects directly, so internals in
+#   mdf::detail are testable for static and shared builds alike.
+#   PUBLIC_API: links only against mdflib::mdflib (exported API surface).
+function(mdf_add_test name)
+    cmake_parse_arguments(ARG "PUBLIC_API" "" "SOURCES" ${ARGN})
+    add_executable(${name} ${ARG_SOURCES})
+    if(ARG_PUBLIC_API)
+        target_link_libraries(${name} PRIVATE mdflib::mdflib)
+    else()
+        mdf_link_internals(${name} PRIVATE)
+        target_include_directories(${name} PRIVATE "${PROJECT_SOURCE_DIR}/src")
+        # Consume the objects as if statically linked (no dllimport).
+        target_compile_definitions(${name} PRIVATE MDF_STATIC_DEFINE)
+    endif()
+    target_link_libraries(${name} PRIVATE GTest::gtest_main GTest::gmock)
+    target_compile_definitions(${name} PRIVATE
+        MDF_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+        $<$<BOOL:${MDF_TEST_EXPECT_BIG_ENDIAN}>:MDF_TEST_EXPECT_BIG_ENDIAN>)
+    mdf_set_project_options(${name})
+    mdf_enable_sanitizers(${name})
+    gtest_discover_tests(${name} DISCOVERY_MODE PRE_TEST)
+endfunction()
+
+mdf_add_test(mdf_unit_tests SOURCES
+    unit/platform_test.cpp
+    unit/thirdparty_test.cpp
+)
+
+mdf_add_test(mdf_api_tests PUBLIC_API SOURCES
+    api/version_test.cpp
+)

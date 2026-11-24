@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.mf4 binary
+*.mdf binary
+*.dat binary

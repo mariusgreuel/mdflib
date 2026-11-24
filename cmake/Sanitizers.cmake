@@ -1,0 +1,21 @@
+# mdf_enable_sanitizers(<target>)
+# Enables AddressSanitizer (+ UndefinedBehaviorSanitizer where supported)
+# on a target when MDF_ENABLE_SANITIZERS is ON.
+function(mdf_enable_sanitizers target)
+    if(NOT MDF_ENABLE_SANITIZERS)
+        return()
+    endif()
+
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /fsanitize=address)
+        target_compile_definitions(${target} PRIVATE
+            _DISABLE_VECTOR_ANNOTATION _DISABLE_STRING_ANNOTATION)
+    else()
+        set(flags -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
+        get_target_property(type ${target} TYPE)
+        target_compile_options(${target} PRIVATE ${flags})
+        if(NOT type STREQUAL "OBJECT_LIBRARY")
+            target_link_options(${target} PRIVATE ${flags})
+        endif()
+    endif()
+endfunction()
