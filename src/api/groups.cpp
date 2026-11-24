@@ -2,6 +2,7 @@
 #include <mdf/error.hpp>
 
 #include "detail/access.hpp"
+#include "detail/file_impl.hpp"
 #include "detail/model/model.hpp"
 
 #include <format>
@@ -43,7 +44,7 @@ ChannelGroup DataGroup::ChannelGroup(std::size_t index) const
         throw Error(errc::OutOfRange,
                     std::format("channel group index {} out of range (count {})", index, m_dg->channelGroups.size()));
     }
-    return Access::Make<mdf::ChannelGroup>(m_file, &m_dg->channelGroups[index]);
+    return Access::Make<mdf::ChannelGroup>(m_file, m_dg, &m_dg->channelGroups[index]);
 }
 
 std::vector<ChannelGroup> DataGroup::ChannelGroups() const
@@ -51,7 +52,7 @@ std::vector<ChannelGroup> DataGroup::ChannelGroups() const
     std::vector<mdf::ChannelGroup> result;
     result.reserve(m_dg->channelGroups.size());
     for (const auto& cg : m_dg->channelGroups) {
-        result.push_back(Access::Make<mdf::ChannelGroup>(m_file, &cg));
+        result.push_back(Access::Make<mdf::ChannelGroup>(m_file, m_dg, &cg));
     }
     return result;
 }
@@ -105,7 +106,7 @@ Channel ChannelGroup::Channel(std::size_t index) const
         throw Error(errc::OutOfRange,
                     std::format("channel index {} out of range (count {})", index, m_cg->channels.size()));
     }
-    return Access::Make<mdf::Channel>(m_file, &m_cg->channels[index]);
+    return Access::Make<mdf::Channel>(m_file, m_dg, m_cg, &m_cg->channels[index]);
 }
 
 std::vector<Channel> ChannelGroup::Channels() const
@@ -113,7 +114,7 @@ std::vector<Channel> ChannelGroup::Channels() const
     std::vector<mdf::Channel> result;
     result.reserve(m_cg->channels.size());
     for (const auto& ch : m_cg->channels) {
-        result.push_back(Access::Make<mdf::Channel>(m_file, &ch));
+        result.push_back(Access::Make<mdf::Channel>(m_file, m_dg, m_cg, &ch));
     }
     return result;
 }
@@ -123,14 +124,14 @@ std::optional<Channel> ChannelGroup::Master() const noexcept
     if (m_cg->master == detail::model::no_index) {
         return std::nullopt;
     }
-    return Access::Make<mdf::Channel>(m_file, &m_cg->channels[m_cg->master]);
+    return Access::Make<mdf::Channel>(m_file, m_dg, m_cg, &m_cg->channels[m_cg->master]);
 }
 
 std::optional<Channel> ChannelGroup::FindChannel(std::string_view name) const noexcept
 {
     for (const auto& ch : m_cg->channels) {
         if (ch.name == name) {
-            return Access::Make<mdf::Channel>(m_file, &ch);
+            return Access::Make<mdf::Channel>(m_file, m_dg, m_cg, &ch);
         }
     }
     return std::nullopt;
@@ -141,7 +142,7 @@ std::optional<SourceInfo> ChannelGroup::Source() const noexcept
     if (m_cg->source == detail::model::no_index) {
         return std::nullopt;
     }
-    return Access::Make<mdf::SourceInfo>(&m_file->sources[m_cg->source]);
+    return Access::Make<mdf::SourceInfo>(&m_file->model.sources[m_cg->source]);
 }
 
 } // namespace mdf

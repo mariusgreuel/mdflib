@@ -2,6 +2,9 @@
 #include <mdf/conversion.hpp>
 
 #include "detail/access.hpp"
+#include "detail/conv/converter.hpp"
+#include "detail/diagnostics.hpp"
+#include "detail/file_impl.hpp"
 #include "detail/model/model.hpp"
 
 namespace mdf {
@@ -49,7 +52,7 @@ std::string_view Channel::Unit() const noexcept
         return m_ch->unit.text;
     }
     if (m_ch->conversion != no_index) {
-        return m_file->conversions[m_ch->conversion].unit.text;
+        return m_file->model.conversions[m_ch->conversion].unit.text;
     }
     return {};
 }
@@ -130,7 +133,7 @@ std::optional<Conversion> Channel::Conversion() const noexcept
     if (m_ch->conversion == no_index) {
         return std::nullopt;
     }
-    return Access::Make<mdf::Conversion>(m_file, &m_file->conversions[m_ch->conversion]);
+    return Access::Make<mdf::Conversion>(&m_file->model, &m_file->model.conversions[m_ch->conversion]);
 }
 
 std::optional<SourceInfo> Channel::Source() const noexcept
@@ -138,7 +141,7 @@ std::optional<SourceInfo> Channel::Source() const noexcept
     if (m_ch->source == no_index) {
         return std::nullopt;
     }
-    return Access::Make<mdf::SourceInfo>(&m_file->sources[m_ch->source]);
+    return Access::Make<mdf::SourceInfo>(&m_file->model.sources[m_ch->source]);
 }
 
 // --- Conversion ---------------------------------------------------------------
@@ -220,6 +223,37 @@ std::optional<Conversion> Conversion::Inverse() const noexcept
         return std::nullopt;
     }
     return Access::Make<mdf::Conversion>(m_file, &m_file->conversions[m_cc->inverse]);
+}
+
+} // namespace mdf
+
+namespace mdf {
+
+bool Channel::IsNumeric() const noexcept
+{
+    switch (m_ch->type) {
+    case ChannelType::VirtualMaster:
+    case ChannelType::VirtualData:
+        return true;
+    case ChannelType::FixedLength:
+    case ChannelType::Master:
+    case ChannelType::Synchronization:
+        return m_ch->dataType <= mdf::DataType::FloatBe;
+    default:
+        return false;
+    }
+}
+
+ConvertedValue Conversion::Convert(double raw) const
+{
+    const auto index = static_cast<detail::model::Index>(m_cc - m_file->conversions.data());
+    return detail::Converter(*m_file, index, false, detail::Diagnostics{}).Convert(raw);
+}
+
+ConvertedValue Conversion::Convert(std::string_view raw) const
+{
+    const auto index = static_cast<detail::model::Index>(m_cc - m_file->conversions.data());
+    return detail::Converter(*m_file, index, false, detail::Diagnostics{}).Convert(raw);
 }
 
 } // namespace mdf

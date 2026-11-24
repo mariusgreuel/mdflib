@@ -38,16 +38,21 @@ endfunction()
 mdf_add_test(mdf_unit_tests SOURCES
     unit/bit_field_test.cpp
     unit/byte_io_test.cpp
+    unit/converter_test.cpp
     unit/endian_test.cpp
     unit/error_logger_test.cpp
     unit/file_source_test.cpp
     unit/float16_test.cpp
+    unit/formula_test.cpp
     unit/mdf4_parser_test.cpp
     unit/platform_test.cpp
+    unit/text_test.cpp
     unit/thirdparty_test.cpp
 )
 
 mdf_add_test(mdf_api_tests PUBLIC_API SOURCES
+    api/data_read_test.cpp
     api/file_test.cpp
+    integration/sample_files_test.cpp
     api/version_test.cpp
 )

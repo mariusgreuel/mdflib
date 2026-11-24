@@ -1,8 +1,10 @@
 // mdfdump - prints the structure and metadata of an MDF file.
 //
-// Usage: mdfdump [--verbose] [--buffered] <file>
+// Usage: mdfdump [--verbose] [--buffered] [--values N] [--scan] <file>
 //   --verbose   also print info-level diagnostics and per-channel details
 //   --buffered  use buffered I/O instead of memory mapping
+//   --values N  print the first N samples of every channel group
+//   --scan      stream all numeric channels and print min/max and throughput
 
 #include <mdf/mdf.hpp>
 
@@ -10,8 +12,10 @@
 #include <cstdlib>
 #include <format>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -84,7 +88,98 @@ void PrintChannel(std::size_t index, const mdf::Channel& ch, bool verbose)
     }
 }
 
-void Dump(const mdf::File& file, bool verbose)
+void PrintValues(const mdf::ChannelGroup& cg, std::uint64_t count)
+{
+    if (count == 0 || cg.ChannelCount() == 0) {
+        return;
+    }
+    try {
+        const auto channels = cg.Channels();
+        std::vector<std::vector<std::string>> columns;
+        for (const auto& ch : channels) {
+            if (ch.DataType() >= mdf::DataType::ByteArray && ch.DataType() <= mdf::DataType::ComplexBe) {
+                std::vector<std::string> hex;
+                for (const auto& bytes : ch.ReadBytes({0, count})) {
+                    std::string s;
+                    for (const auto b : bytes) {
+                        s += std::format("{:02X}", static_cast<unsigned>(b));
+                    }
+                    hex.push_back(std::move(s));
+                }
+                columns.push_back(std::move(hex));
+            } else {
+                columns.push_back(ch.ReadText({0, count}));
+            }
+        }
+        std::cout << "      sample";
+        for (const auto& ch : channels) {
+            std::cout << std::format(" | {}", ch.Name());
+        }
+        std::cout << '\n';
+        const std::size_t rows = columns.empty() ? 0 : columns.front().size();
+        for (std::size_t r = 0; r < rows; ++r) {
+            std::cout << std::format("      {:6}", r);
+            for (const auto& column : columns) {
+                std::cout << std::format(" | {}", r < column.size() ? column[r] : "");
+            }
+            std::cout << '\n';
+        }
+    } catch (const mdf::Error& e) {
+        std::cout << std::format("      (values not available: {})\n", e.what());
+    }
+}
+
+/// Streams all numeric channels of every channel group and prints statistics.
+void Scan(const mdf::File& file)
+{
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
+    std::uint64_t total_samples = 0;
+    std::uint64_t total_bytes = 0;
+    const auto groups = file.DataGroups();
+    for (std::size_t d = 0; d < groups.size(); ++d) {
+        for (const auto& cg : groups[d].ChannelGroups()) {
+            std::vector<mdf::Channel> numeric;
+            for (const auto& ch : cg.Channels()) {
+                if (ch.IsNumeric()) {
+                    numeric.push_back(ch);
+                }
+            }
+            if (numeric.empty()) {
+                continue;
+            }
+            try {
+                mdf::SampleReader reader(cg, numeric);
+                std::vector<double> min(numeric.size(), std::numeric_limits<double>::infinity());
+                std::vector<double> max(numeric.size(), -std::numeric_limits<double>::infinity());
+                std::uint64_t samples = 0;
+                while (reader.Next()) {
+                    for (std::size_t c = 0; c < numeric.size(); ++c) {
+                        for (const double v : reader.Physical(c)) {
+                            min[c] = std::min(min[c], v);
+                            max[c] = std::max(max[c], v);
+                        }
+                    }
+                    samples += reader.ChunkSampleCount();
+                }
+                total_samples += samples;
+                total_bytes += samples * (cg.DataBytes() + cg.InvalidationBytes() + groups[d].RecordIdSize());
+                std::cout << std::format("DG {} CG '{}': {} samples\n", d, cg.Name(), samples);
+                for (std::size_t c = 0; c < numeric.size(); ++c) {
+                    std::cout << std::format("  {:<32} min {:<14} max {}\n", numeric[c].Name(), min[c], max[c]);
+                }
+            } catch (const mdf::Error& e) {
+                std::cout << std::format("DG {} CG '{}': not readable: {}\n", d, cg.Name(), e.what());
+            }
+        }
+    }
+    const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
+    std::cout << std::format("scanned {} samples, {:.1f} MiB of records in {:.3f} s ({:.0f} MiB/s)\n", total_samples,
+                             static_cast<double>(total_bytes) / 1048576.0, seconds,
+                             static_cast<double>(total_bytes) / 1048576.0 / std::max(seconds, 1e-9));
+}
+
+void Dump(const mdf::File& file, bool verbose, std::uint64_t values)
 {
     std::cout << std::format("File:     {}\n", file.Path().string());
     std::cout << std::format("Version:  {} ({}), program '{}'{}\n", file.VersionString(), file.Version().number,
@@ -129,13 +224,14 @@ void Dump(const mdf::File& file, bool verbose)
             for (std::size_t i = 0; i < channels.size(); ++i) {
                 PrintChannel(i, channels[i], verbose);
             }
+            PrintValues(cg, values);
         }
     }
 }
 
 int Usage()
 {
-    std::cerr << "usage: mdfdump [--verbose] [--buffered] <file>\n";
+    std::cerr << "usage: mdfdump [--verbose] [--buffered] [--values N] [--scan] <file>\n";
     return 2;
 }
 
@@ -144,6 +240,8 @@ int Usage()
 int main(int argc, char** argv)
 {
     bool verbose = false;
+    std::uint64_t values = 0;
+    bool scan = false;
     mdf::OpenOptions options;
     std::string path;
     for (int i = 1; i < argc; ++i) {
@@ -152,6 +250,10 @@ int main(int argc, char** argv)
             verbose = true;
         } else if (arg == "--buffered") {
             options.ioMode = mdf::IoMode::Buffered;
+        } else if (arg == "--scan") {
+            scan = true;
+        } else if (arg == "--values" && i + 1 < argc) {
+            values = std::stoull(argv[++i]);
         } else if (arg.starts_with("-") || !path.empty()) {
             return Usage();
         } else {
@@ -166,7 +268,11 @@ int main(int argc, char** argv)
     options.logger = &logger;
     try {
         const auto file = mdf::File::Open(path, options);
-        Dump(file, verbose);
+        if (scan) {
+            Scan(file);
+        } else {
+            Dump(file, verbose, values);
+        }
         return EXIT_SUCCESS;
     } catch (const mdf::Error& e) {
         std::cerr << "mdfdump: " << e.what() << '\n';

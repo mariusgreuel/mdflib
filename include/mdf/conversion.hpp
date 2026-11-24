@@ -8,14 +8,20 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 namespace mdf {
 
+/// Result of a conversion: no value (undefined, e.g. a NIL entry in a text
+/// table), a number, or a text.
+using ConvertedValue = std::variant<std::monostate, double, std::string>;
+
 /// A conversion rule (MDF 4 CCBLOCK / MDF 3 CCBLOCK) as stored in the file.
 /// The meaning of Values() and the references depends on Type(); see the MDF
-/// specification. Evaluation of conversions is added in a later milestone.
+/// specification.
 class MDF_API Conversion
 {
 public:
@@ -40,6 +46,13 @@ public:
     /// The formula of an algebraic conversion; empty otherwise.
     [[nodiscard]] std::string_view Formula() const noexcept;
     [[nodiscard]] std::optional<Conversion> Inverse() const noexcept;
+
+    /// Converts a single raw value (floating-point range semantics for range
+    /// look-ups). Prepares the conversion on every call; for bulk conversion
+    /// read the channel's physical values instead.
+    [[nodiscard]] ConvertedValue Convert(double raw) const;
+    /// Converts a raw string (text to value / text to text conversions).
+    [[nodiscard]] ConvertedValue Convert(std::string_view raw) const;
 
 private:
     friend struct detail::Access;

@@ -8,5 +8,6 @@
 #include <mdf/export.hpp>
 #include <mdf/file.hpp>
 #include <mdf/logger.hpp>
+#include <mdf/sample_reader.hpp>
 #include <mdf/types.hpp>
 #include <mdf/version.hpp>

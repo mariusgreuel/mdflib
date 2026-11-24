@@ -269,6 +269,48 @@ public:
     [[nodiscard]] const std::vector<std::byte>& Bytes() const noexcept { return m_buf; }
     [[nodiscard]] std::vector<std::byte>& Raw() noexcept { return m_buf; }
 
+    /// DTBLOCK holding the given record bytes.
+    std::uint64_t Dt(std::span<const std::byte> records) { return Block("DT", {}, records); }
+
+    /// SDBLOCK with the given values, each stored as (UINT32 length, bytes).
+    /// `offsets` receives the offset of every value (as referenced by records).
+    std::uint64_t Sd(const std::vector<std::string>& values, std::vector<std::uint64_t>* offsets = nullptr)
+    {
+        std::vector<std::byte> data;
+        detail::ByteWriter w(data);
+        for (const auto& v : values) {
+            if (offsets != nullptr) {
+                offsets->push_back(w.Size());
+            }
+            w.U32(static_cast<std::uint32_t>(v.size()));
+            w.FixedString(v, v.size());
+        }
+        return Block("SD", {}, data);
+    }
+
+    /// DLBLOCK referencing `blocks`; written with an offset list (offsets are
+    /// taken from `offsets`, or zero) unless `equal_length` is given.
+    std::uint64_t Dl(const std::vector<std::uint64_t>& blocks, std::uint64_t next = 0,
+                     std::optional<std::uint64_t> equal_length = {}, std::vector<std::uint64_t> offsets = {})
+    {
+        std::vector<std::byte> data;
+        detail::ByteWriter w(data);
+        w.U8(equal_length ? 1 : 0);
+        w.Zeros(3);
+        w.U32(static_cast<std::uint32_t>(blocks.size()));
+        if (equal_length) {
+            w.U64(*equal_length);
+        } else {
+            offsets.resize(blocks.size());
+            for (const auto o : offsets) {
+                w.U64(o);
+            }
+        }
+        std::vector<std::uint64_t> links{next};
+        links.insert(links.end(), blocks.begin(), blocks.end());
+        return Block("DL", links, data);
+    }
+
 private:
     std::uint64_t TextBlock(std::string_view type, std::string_view text)
     {

@@ -1,16 +1,37 @@
 #pragma once
 
+#include <mdf/channel.hpp>
+#include <mdf/data_group.hpp>
+
 #include <utility>
 
 namespace mdf::detail {
 
-/// Constructs public handle classes, whose constructors are private.
+/// Constructs public handle classes (whose constructors are private) and
+/// exposes their internals to the implementation.
 struct Access
 {
     template <typename T, typename... Args>
     [[nodiscard]] static T Make(Args&&... args) noexcept
     {
         return T(std::forward<Args>(args)...);
+    }
+
+    struct ChannelParts
+    {
+        const FileImpl* file;
+        const model::DataGroup* dg;
+        const model::ChannelGroup* cg;
+        const model::Channel* ch;
+    };
+
+    [[nodiscard]] static ChannelParts Parts(const mdf::Channel& c) noexcept
+    {
+        return {c.m_file, c.m_dg, c.m_cg, c.m_ch};
+    }
+    [[nodiscard]] static ChannelParts Parts(const mdf::ChannelGroup& g) noexcept
+    {
+        return {g.m_file, g.m_dg, g.m_cg, nullptr};
     }
 };
 

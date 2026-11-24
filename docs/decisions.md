@@ -135,3 +135,47 @@ Exceptions:
 
 Planned names follow the same rules. `ChannelGroup::sample_range` becomes `FindSampleRange`,
 because `SampleRange` is the name of the result type.
+
+### D16 — Formula syntax for algebraic conversions
+The spec references the ASAM MCD-2 MC FORMULA syntax, a subset of the ASAM General Expression
+Syntax. That syntax is not part of the specs in `docs/`, so `detail::Formula` implements the
+C-like subset found in practice:
+- **Variable:** `X` (also `x`, `X1`, `x1`).
+- **Operators:** arithmetic, comparison, logical, and bitwise (`& | ^ ~ << >>`).
+- **Functions:** `abs sqrt exp ln log log10 pow sin cos tan asin acos atan atan2 sinh cosh tanh floor
+  ceil min max`.
+
+Choices where tools differ:
+- `^` is bitwise XOR, as in C; powers use `pow(a, b)`.
+- `log` is base 10; `ln` is the natural logarithm.
+
+An invalid formula is logged once, and its values evaluate to NaN.
+
+### D17 — Data access API
+- **Range reads on `Channel`:** `ReadRaw`, `ReadPhysical`, `ReadText`, `ReadBytes`,
+  `ReadInvalid`, plus `...Into(span)` variants that fill caller-owned buffers.
+  - Ranges are clipped to the samples present.
+  - The value kind must fit the channel (e.g. no `ReadRaw` on strings). Otherwise
+    `errc::InvalidArgument` is thrown.
+  - Each call resolves the data blocks again; streaming is `SampleReader`'s job.
+- **Raw values** are returned as `double`. Integers above 2^53 lose precision, so exact
+  integer access goes through `ReadRawInto(span<int64_t/uint64_t>)`.
+- **Physical values** are numbers. A conversion result that is a text or undefined yields NaN.
+  `ReadText` returns the text form: strings, text-table results, or numbers in shortest
+  round-trip form. An undefined result is an empty string.
+- **`SampleReader`** streams several numeric channels of one channel group in chunks. Each
+  record is decoded once, and memory is bounded by the chunk size. Spans stay valid until the
+  next `Next()`.
+- **`Conversion::Convert`** converts a single value, using floating-point range semantics,
+  since a conversion may be shared between channels of different types. Channel reads use the
+  channel's actual integer or float semantics.
+- **Virtual channels:** the raw value is the sample index (MDF 4.3 cn_type 3/6).
+
+### D18 — Robust data block handling
+- Fragment sizes come from each block's header, never from `dl_offset` or `dl_equal_length`.
+  This survives inconsistent DL metadata.
+- NIL entries in a DL are skipped with a warning (unfinalized files).
+- Empty data blocks are allowed.
+- If the data holds fewer records than `cg_cycle_count`, the available records are read and a
+  warning is logged.
+- A VLSD offset or length outside the signal data throws `errc::FormatError`.

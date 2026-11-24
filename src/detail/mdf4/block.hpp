@@ -36,6 +36,10 @@ public:
     ///  - errc::TruncatedFile block extends beyond the end of the file
     [[nodiscard]] static Block Read(const FileSource& source, std::uint64_t offset);
 
+    /// Like Read(), but loads only the header and links; Data() is empty. Used
+    /// for data blocks (DT, SD, ...) whose data section may be gigabytes.
+    [[nodiscard]] static Block ReadHeader(const FileSource& source, std::uint64_t offset);
+
     /// Two-character block type, e.g. "CN".
     [[nodiscard]] std::string_view Type() const noexcept { return {m_id, 2}; }
     [[nodiscard]] std::uint64_t Offset() const noexcept { return m_offset; }
@@ -50,9 +54,13 @@ public:
     {
         return m_offset + block_header_size + 8U * m_links.size();
     }
+    /// Size of the data section (also valid after ReadHeader()).
+    [[nodiscard]] std::uint64_t DataSize() const noexcept { return m_length - block_header_size - 8U * m_links.size(); }
     [[nodiscard]] ByteReader DataReader() const noexcept { return ByteReader(m_data, DataOffset()); }
 
 private:
+    [[nodiscard]] static Block ReadImpl(const FileSource& source, std::uint64_t offset, bool with_data);
+
     char m_id[2] = {};
     std::uint64_t m_offset = 0;
     std::uint64_t m_length = 0;

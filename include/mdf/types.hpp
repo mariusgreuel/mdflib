@@ -3,6 +3,7 @@
 #include <mdf/export.hpp>
 
 #include <cstdint>
+#include <limits>
 #include <string_view>
 
 namespace mdf {
@@ -26,6 +27,14 @@ struct Version
 
     friend constexpr bool operator==(Version, Version) noexcept = default;
     friend constexpr auto operator<=>(Version, Version) noexcept = default;
+};
+
+/// Samples [first, first + count) of a channel group. Ranges are clipped to
+/// the samples available; the default range covers all samples.
+struct SampleRange
+{
+    std::uint64_t first = 0;
+    std::uint64_t count = std::numeric_limits<std::uint64_t>::max();
 };
 
 // The enumerations below use the numeric values of the MDF 4 specification.

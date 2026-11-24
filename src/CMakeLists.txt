@@ -15,9 +15,17 @@ add_library(mdflib_obj OBJECT
     logger.cpp
     version.cpp
     api/channel.cpp
+    api/channel_data.cpp
     api/file.cpp
     api/groups.cpp
+    api/sample_reader.cpp
     api/types.cpp
+    detail/conv/converter.cpp
+    detail/conv/formula.cpp
+    detail/data/channel_decoder.cpp
+    detail/data/channel_reader.cpp
+    detail/data/data_stream.cpp
+    detail/data/group_reader.cpp
     detail/file_impl.cpp
     detail/id_block.cpp
     detail/io/buffered_file.cpp
@@ -25,6 +33,7 @@ add_library(mdflib_obj OBJECT
     detail/io/mapped_file.cpp
     detail/mdf4/block.cpp
     detail/mdf4/parser.cpp
+    detail/util/text.cpp
 )
 
 target_include_directories(mdflib_obj

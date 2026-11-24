@@ -219,7 +219,7 @@ DataGroup File::DataGroup(std::size_t index) const
     if (index >= groups.size()) {
         throw Error(errc::OutOfRange, std::format("data group index {} out of range (count {})", index, groups.size()));
     }
-    return detail::Access::Make<mdf::DataGroup>(&m_impl->model, &groups[index]);
+    return detail::Access::Make<mdf::DataGroup>(m_impl, &groups[index]);
 }
 
 std::vector<DataGroup> File::DataGroups() const
@@ -227,7 +227,7 @@ std::vector<DataGroup> File::DataGroups() const
     std::vector<mdf::DataGroup> result;
     result.reserve(m_impl->model.dataGroups.size());
     for (const auto& dg : m_impl->model.dataGroups) {
-        result.push_back(detail::Access::Make<mdf::DataGroup>(&m_impl->model, &dg));
+        result.push_back(detail::Access::Make<mdf::DataGroup>(m_impl, &dg));
     }
     return result;
 }
@@ -238,7 +238,7 @@ std::optional<Channel> File::FindChannel(std::string_view name) const noexcept
         for (const auto& cg : dg.channelGroups) {
             for (const auto& ch : cg.channels) {
                 if (ch.name == name) {
-                    return detail::Access::Make<mdf::Channel>(&m_impl->model, &ch);
+                    return detail::Access::Make<mdf::Channel>(m_impl, &dg, &cg, &ch);
                 }
             }
         }

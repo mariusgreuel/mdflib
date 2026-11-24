@@ -41,11 +41,13 @@ public:
 
 private:
     friend struct detail::Access;
-    ChannelGroup(const detail::model::File* file, const detail::model::ChannelGroup* cg) noexcept
-        : m_file(file), m_cg(cg)
+    ChannelGroup(const detail::FileImpl* file, const detail::model::DataGroup* dg,
+                 const detail::model::ChannelGroup* cg) noexcept
+        : m_file(file), m_dg(dg), m_cg(cg)
     {}
 
-    const detail::model::File* m_file;
+    const detail::FileImpl* m_file;
+    const detail::model::DataGroup* m_dg;
     const detail::model::ChannelGroup* m_cg;
 };
 
@@ -68,9 +70,9 @@ public:
 
 private:
     friend struct detail::Access;
-    DataGroup(const detail::model::File* file, const detail::model::DataGroup* dg) noexcept : m_file(file), m_dg(dg) {}
+    DataGroup(const detail::FileImpl* file, const detail::model::DataGroup* dg) noexcept : m_file(file), m_dg(dg) {}
 
-    const detail::model::File* m_file;
+    const detail::FileImpl* m_file;
     const detail::model::DataGroup* m_dg;
 };
 

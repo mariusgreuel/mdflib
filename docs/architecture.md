@@ -8,18 +8,19 @@ Rationale for the choices is in [decisions.md](decisions.md).
 ```
 +-----------------------------------------------------------------+
 | Public API (namespace mdf, include/mdf/*.hpp)                   |
-|   File, DataGroup, ChannelGroup, Channel, Conversion,  [done:   |
-|   SourceInfo, Header, HistoryEntry, Error, Logger      metadata]|
-|   SampleReader, Writer                                [planned] |
+|   File, DataGroup, ChannelGroup, Channel, Conversion,           |
+|   SourceInfo, Header, HistoryEntry, SampleReader,               |
+|   Error, Logger                                          [done] |
+|   Writer                                              [planned] |
 +-----------------------------------------------------------------+
 | Version-neutral model (mdf::detail::model)               [done] |
 +--------------------------+--------------------------------------+
 | MDF3 parser/writer       | MDF4 parser: metadata          [done] |
 | (detail::mdf3) [planned] | MDF4 writer                 [planned] |
 +--------------------------+--------------------------------------+
-| Data pipeline (detail::data): DT/DL/HL/DZ/SD/VLSD,    [planned] |
-|   record decoding, unsorted index, LRU block cache              |
-| Conversions (detail::conv) + formula evaluator        [planned] |
+| Data pipeline (detail::data): DT/DL/SD, VLSD,           [done] |
+|   record decoding; HL/DZ, unsorted index, LRU cache   [planned] |
+| Conversions (detail::conv) + formula evaluator           [done] |
 | Codecs (detail::codec): deflate, zstd, lz4, transpose [planned] |
 +-----------------------------------------------------------------+
 | Foundation                                                [done] |
@@ -41,8 +42,9 @@ src/                      error.cpp, logger.cpp, version.cpp
 src/api/                  public handle classes (file, groups, channel, types)
 src/detail/               internals, namespace mdf::detail
   io/                     FileSource implementations
-  util/                   endian, byte reader/writer, float16, narrow_cast, path, cancellation
-  data/                   bit fields (later: data pipeline)
+  util/                   endian, byte reader/writer, float16, narrow_cast, path, text, cancellation
+  data/                   bit fields, DataStream, ChannelDecoder, GroupReader, ChannelReader
+  conv/                   Converter (CC evaluation), Formula
   model/                  version-neutral model (model.hpp)
   mdf4/                   block reader, metadata parser
   id_block.*              64-byte ID block (MDF 3 and 4)
@@ -52,6 +54,8 @@ src/detail/               internals, namespace mdf::detail
 tests/
   unit/                   tests of internals (link mdflib_obj directly)
   api/                    tests of the public API (link mdflib::mdflib)
+  integration/            tests with the reference files in tests/data (part of mdf_api_tests)
+  data/                   reference MDF files written by other tools (README.md)
   support/                test helpers: TempFile, RecordingLogger, Mdf4Builder
   package/                consumer project for find_package(mdflib)
 examples/mdfdump/         prints the structure and metadata of a file
@@ -106,27 +110,30 @@ builds. Version: generated `mdf/version.hpp` (`mdf::version_*`, `mdf::LibraryVer
   - `SourceInfo`: name, path, comment, type, bus type, simulated.
 - `mdf/conversion.hpp`: `Conversion`: type, name, unit, comment, precision, physical range,
   `Values()`, `BitMasks()`, references (`ReferenceText(i)` / `ReferenceConversion(i)`),
-  `Formula()`, `Inverse()`. These are the raw parameters; evaluation follows in milestone 4.
+  `Formula()`, `Inverse()`, `Convert(double)` / `Convert(string_view)` → `ConvertedValue`
+  (`std::variant<std::monostate, double, std::string>`).
+- `mdf/types.hpp`: `SampleRange{first, count}` (clipped; the default is all samples).
+- Data access on `Channel` (decision D17): `IsNumeric()`, `AvailableSampleCount()`, `ReadRaw`,
+  `ReadPhysical`, `ReadText`, `ReadBytes`, `ReadInvalid`, `ReadRawInto(span<double|int64_t|uint64_t>)`,
+  `ReadPhysicalInto(span<double>)`. Each takes `(SampleRange, std::stop_token)`.
+- `mdf/sample_reader.hpp`: `SampleReader(group, channels, range, chunk_size)`, then
+  `Next(stop)`, `ChunkFirstSample()`, `ChunkSampleCount()`, `Raw(i)`, `Physical(i)`, `Invalid(i)`.
+  Numeric channels of one group only. Pimpl, move-only.
 
 Handle design: `DataGroup`, `Channel`, etc. are copyable, non-owning views holding pointers
-into the immutable model. They remain valid while the `File` (or a `File` it was moved into)
-lives. Their constructors are private; `detail::Access` creates them. Collections are returned
-as `std::vector` of handles, alongside count + index accessors that throw `errc::OutOfRange`.
+into the immutable model (and, for data access, the `FileImpl` and parent groups). They remain
+valid while the `File` (or a `File` it was moved into) lives. Their constructors are private;
+`detail::Access` creates them and exposes their internals to the implementation. Collections
+are returned as `std::vector` of handles, alongside count + index accessors that throw
+`errc::OutOfRange`.
 
 ### Planned [planned]
 - `ChannelGroup::FindSampleRange(t_begin, t_end)` → `SampleRange` (binary search on the master
   channel; if the master is not monotonic, a linear scan is used and a warning logged).
-- `Conversion::Apply(double)`, `ToText(raw)`.
-- Reading: `Read<T>(channel, SampleRange, std::stop_token)` → `std::vector<T>`,
-  `ReadInto(channel, range, std::span<T>)`, `ReadText(...)`, `ReadRawBytes(...)`, an
-  optional invalid-value mask; `ValueKind {raw, physical, text}`.
-- `SampleReader`: channel group + channel list + range + chunk size; `Next(stop_token)`
-  yields per-channel spans. All range reads are built on it.
-- `mdf::Writer::create(path, WriterOptions{version, compression{algorithm, transpose, level},
+- `mdf::Writer::Create(path, WriterOptions{version, compression{algorithm, transpose, level},
   logger})`, builders for data groups, channel groups and channels, `WriteSamples(...)` and
   `AppendRecord(...)`, and an explicit `Finalize()`. The destructor finalizes too, but never
   throws; a failure there is only logged.
-
 ## 5. Foundation (implemented)
 
 ### 5.1 FileSource (`src/detail/io/`)
@@ -158,7 +165,7 @@ little-endian. Channel values follow the channel's byte order.
 ### 5.4 Bit fields (`src/detail/data/bit_field.hpp`)
 `BitLayout{byteOffset, bitOffset 0..7, bitCount 1..64, byteOrder}` with `ReadBits`,
 `ReadSignedBits`, `SignExtend` and `WriteBits` (preserves neighbouring bits). See D7.
-Performance-specialised bulk decoders follow in milestone 4.
+Performance-specialised bulk decoders follow in milestone 9.
 
 ### 5.5 Other
 - `float16.hpp`: `HalfToDouble`, `DoubleToHalf` (round-to-nearest-even, Inf/NaN preserved).
@@ -191,27 +198,45 @@ Performance-specialised bulk decoders follow in milestone 4.
 - **Master selection**: master or virtual master; sync type time is preferred.
 - **Cancellation**: checked for every block in every chain.
 
-## 7. Planned internals
+## 7. Data access (implemented)
+
+```
+Channel::Read* / SampleReader
+   └─ ChannelReader (detail/data/channel_reader.*)       one per call / per reader
+        ├─ GroupReader  (group_reader.*)  records of a sorted DG, chunked, count clipped
+        │    └─ DataStream (data_stream.*) DT | DL→DT… → fragments; View = zero-copy if possible
+        ├─ ChannelDecoder (channel_decoder.*) value class, BitLayout, field bytes, invalidation
+        ├─ Converter (detail/conv/converter.*) CC evaluation; Formula (formula.*) for cc_type 3
+        └─ SignalData (group_reader.*)    VLSD: DataStream over SD | DL→SD…, (UINT32 len, bytes)
+```
+
+- **DataStream** reads only block headers (`Block::ReadHeader`), so huge DT blocks are never
+  copied. Fragment sizes come from the block headers (D18). Its `View` returns a span into the
+  mapping when a range lies inside one block, and copies across block boundaries.
+- **Chunking:** `RecordsPerChunk` keeps chunks of `Channel::Read*` around 4 MiB of records.
+  `SampleReader` uses its own chunk size (default 65,536 records).
+- **Value classes:** Unsigned, Signed, Float (16/32/64 bit), Index (virtual channels: raw value
+  = sample index), Text (Latin-1, UTF-8, UTF-16 LE/BE, BOM → UTF-8 via `util/text.*`), Bytes.
+  A VLSD channel holds a little-endian offset into the signal data.
+- **Conversion range semantics** follow the channel: `[min, max]` for integers, `[min, max)` for
+  floats. Nested scale conversions are limited to depth 16, which also stops cycles.
+- **Not supported yet** (`errc::UnsupportedFeature`): DZ/HL (milestone 5), unsorted DGs and
+  VLSD channel groups (milestone 8), LD/DV/DI, MLSD, VLSC.
+
+## 8. Planned internals
 
 1. **MDF3 block parsing.** Fixed-layout blocks with 32-bit links, mapped into the same model.
 2. **Text/metadata.** MDF4 is done. MDF3 TX still needs converting from Latin-1/code page to UTF-8.
-3. **Data pipeline.** A `DataStream` yields contiguous record bytes for a data group, whatever
-   the storage: DT/DV, DL (equal-length or offset table), HL→DZ (inflate/zstd/lz4 plus
-   un-transpose), SD/VLSD. Decompressed blocks are kept in a bounded LRU cache. A sample index
-   is mapped to a block via the DL offsets, and only the blocks needed are decompressed.
+3. **Compression.** HL→DZ (inflate/zstd/lz4 plus un-transpose) plugs into `DataStream` as a
+   fragment type. Decompressed blocks go into a bounded LRU cache, and only the blocks needed
+   are decompressed.
 4. **Unsorted files.** A one-time, cancellable scan builds a sparse index per record ID (block
    and offset every N records). Sample ranges can then be read without building a sorted copy.
-5. **Conversions.**
-   - MDF4 CC: identity, linear, rational, algebraic, value table with and without
-     interpolation, value range, value→text, range→text, text→value, text→text, bitfield text.
-     CC blocks can nest.
-   - MDF3 CC: linear, polynomial, exponential, logarithmic, rational, formula, table with and
-     without interpolation, text table, text range, date/time.
-   - MDF3 formulas and MDF4 algebraic conversions share one small recursive-descent formula
-     evaluator, compiled once per CC.
+5. **MDF3 conversions:** linear, polynomial, exponential, logarithmic, rational, formula (reuses
+   `Formula`), table with and without interpolation, text table, text range, date/time.
 6. **Writer.** Builds the model first, then serialises it for the target version. Data goes in
    DT blocks, or in DL+DZ/HL blocks when compression is on (block size configurable, default
    4 MiB; transposition for fixed-length records). Links are patched once the data is written.
-7. **Threading.** A `File` can be read from several threads at once through separate
-   `SampleReader`s: the model is immutable after opening and the caches are locked. A `Writer`
-   is single-threaded.
+7. **Threading.** A `File` can be read from several threads at once: the model is immutable
+   after opening, and every read creates its own decoder state. Future caches will be locked.
+   A `Writer` is single-threaded.

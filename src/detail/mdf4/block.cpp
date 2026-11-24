@@ -11,6 +11,16 @@ namespace mdf::detail::mdf4 {
 
 Block Block::Read(const FileSource& source, std::uint64_t offset)
 {
+    return ReadImpl(source, offset, true);
+}
+
+Block Block::ReadHeader(const FileSource& source, std::uint64_t offset)
+{
+    return ReadImpl(source, offset, false);
+}
+
+Block Block::ReadImpl(const FileSource& source, std::uint64_t offset, bool with_data)
+{
     const std::uint64_t file_size = source.Size();
     if (offset > file_size || file_size - offset < block_header_size) {
         throw Error(errc::InvalidLink, std::format("link 0x{:X} points outside the file", offset), offset);
@@ -42,14 +52,17 @@ Block Block::Read(const FileSource& source, std::uint64_t offset)
             offset);
     }
 
-    const auto total = static_cast<std::size_t>(block.m_length);
+    const std::size_t links_size = static_cast<std::size_t>(link_count) * 8U;
+    const std::size_t total = with_data ? static_cast<std::size_t>(block.m_length) : block_header_size + links_size;
     const auto bytes = source.View(offset, total, block.m_storage);
-    ByteReader r(bytes.subspan(block_header_size), offset + block_header_size);
+    ByteReader r(bytes.subspan(block_header_size, links_size), offset + block_header_size);
     block.m_links.resize(static_cast<std::size_t>(link_count));
     for (auto& link : block.m_links) {
         link = r.U64();
     }
-    block.m_data = bytes.subspan(block_header_size + 8U * block.m_links.size());
+    if (with_data) {
+        block.m_data = bytes.subspan(block_header_size + links_size);
+    }
     return block;
 }
 

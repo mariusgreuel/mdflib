@@ -82,7 +82,8 @@ cmake --build build/pkg && ctest --test-dir build/pkg
   `mdf_unit_tests` in `tests/CMakeLists.txt`.
 - `tests/api/*`: public API only (`mdf_api_tests`).
 - Helpers: `tests/support/temp_file.hpp` (`mdf::test::TempFile`).
-- Test data: `tests/data/` (`MDF_TEST_DATA_DIR`). Prefer files generated in tests; keep
+- Test data: `tests/data/` (`MDF_TEST_DATA_DIR`). It holds the reference files from other tools; see
+  `tests/data/README.md` for their origin and expected content. Prefer files generated in tests; keep
   binary fixtures small and documented. External sample files are optional and must be
   skipped when absent.
 - Every bug fix gets a regression test. Parser robustness tests use hand-built corrupted
@@ -147,10 +148,15 @@ Then run the full test matrix and update D9 in [decisions.md](decisions.md).
 
 ## Tools
 
-`mdfdump [--verbose] [--buffered] <file>` (built with `MDF_BUILD_EXAMPLES`, output in
-`build/<preset>/bin`) prints version, header, history and the DG/CG/CN structure. `--verbose`
-adds comments, sources, conversions and info-level diagnostics. Use it to check a parser
-change against real files manually.
+`mdfdump [--verbose] [--buffered] [--values N] [--scan] <file>` (built with
+`MDF_BUILD_EXAMPLES`, output in `build/<preset>/bin`):
+- Without options, it prints version, header, history and the DG/CG/CN structure.
+- `--verbose` adds comments, sources, conversions and info-level diagnostics.
+- `--values N` prints the first N samples of every channel group, as text.
+- `--scan` streams all numeric channels with `SampleReader` and prints min/max per channel
+  plus throughput. Use a release build for performance numbers.
+
+Use it to check parser or decoder changes against real files manually.
 
 ## Test helpers
 
