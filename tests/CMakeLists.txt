@@ -22,6 +22,8 @@ function(mdf_add_test name)
         target_include_directories(${name} PRIVATE "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
     else()
         mdf_link_internals(${name} PRIVATE)
+        # Some internal tests call the compression libraries directly.
+        target_link_libraries(${name} PRIVATE mdf_zstd mdf_lz4 zlib-ng)
         target_include_directories(${name} PRIVATE "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
         # Consume the objects as if statically linked (no dllimport).
         target_compile_definitions(${name} PRIVATE MDF_STATIC_DEFINE)
@@ -38,6 +40,8 @@ endfunction()
 mdf_add_test(mdf_unit_tests SOURCES
     unit/bit_field_test.cpp
     unit/byte_io_test.cpp
+    unit/codec_test.cpp
+    unit/compressed_data_test.cpp
     unit/converter_test.cpp
     unit/endian_test.cpp
     unit/error_logger_test.cpp

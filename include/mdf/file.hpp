@@ -27,6 +27,9 @@ struct OpenOptions
     /// outlive the File. nullptr discards diagnostics.
     Logger* logger = nullptr;
     IoMode ioMode = IoMode::Automatic;
+    /// Memory budget (bytes) for decompressed data blocks kept for reuse by all
+    /// readers of the file. 0 disables caching.
+    std::size_t blockCacheSize = std::size_t{64} << 20U;
 };
 
 /// File header information (MDF 4 HDBLOCK / MDF 3 HDBLOCK).
@@ -121,6 +124,7 @@ public:
     [[nodiscard]] std::optional<mdf::Channel> FindChannel(std::string_view name) const noexcept;
 
 private:
+    friend struct detail::Access;
     explicit File(detail::FileImpl* impl) noexcept : m_impl(impl) {}
 
     detail::FileImpl* m_impl;

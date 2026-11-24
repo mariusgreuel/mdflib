@@ -12,8 +12,8 @@
 
 namespace mdf::detail {
 
-GroupReader::GroupReader(const FileSource& source, const model::DataGroup& dg, const model::ChannelGroup& cg,
-                         const Diagnostics& diagnostics, const std::stop_token& stop)
+GroupReader::GroupReader(const FileSource& source, BlockCache* cache, const model::DataGroup& dg,
+                         const model::ChannelGroup& cg, const Diagnostics& diagnostics, const std::stop_token& stop)
 {
     if (dg.channelGroups.size() != 1U) {
         throw Error(errc::UnsupportedFeature, "reading unsorted data groups is not supported yet", dg.fileOffset);
@@ -23,7 +23,7 @@ GroupReader::GroupReader(const FileSource& source, const model::DataGroup& dg, c
     }
 
     m_recordSize = std::size_t{dg.recordIdSize} + cg.dataBytes + cg.invalidationBytes;
-    m_data = DataStream::Open(source, dg.dataLink, "DT", diagnostics, stop);
+    m_data = DataStream::Open(source, dg.dataLink, "DT", cache, diagnostics, stop);
     m_sampleCount = cg.cycleCount;
 
     if (m_recordSize != 0) {
@@ -45,8 +45,7 @@ void GroupReader::CheckCancelled(const std::stop_token& stop)
     ThrowIfCancelled(stop);
 }
 
-std::span<const std::byte> GroupReader::Records(std::uint64_t first, std::size_t count,
-                                                std::vector<std::byte>& scratch) const
+std::span<const std::byte> GroupReader::Records(std::uint64_t first, std::size_t count, ViewBuffer& scratch) const
 {
     if (m_recordSize == 0) {
         return {};
@@ -54,8 +53,8 @@ std::span<const std::byte> GroupReader::Records(std::uint64_t first, std::size_t
     return m_data.View(first * m_recordSize, count * m_recordSize, scratch);
 }
 
-SignalData::SignalData(const FileSource& source, const model::Channel& ch, const Diagnostics& diagnostics,
-                       const std::stop_token& stop)
+SignalData::SignalData(const FileSource& source, BlockCache* cache, const model::Channel& ch,
+                       const Diagnostics& diagnostics, const std::stop_token& stop)
 {
     if (ch.dataLink != 0) {
         const auto block = mdf4::Block::ReadHeader(source, ch.dataLink);
@@ -65,10 +64,10 @@ SignalData::SignalData(const FileSource& source, const model::Channel& ch, const
                         ch.fileOffset);
         }
     }
-    m_data = DataStream::Open(source, ch.dataLink, "SD", diagnostics, stop);
+    m_data = DataStream::Open(source, ch.dataLink, "SD", cache, diagnostics, stop);
 }
 
-std::span<const std::byte> SignalData::Value(std::uint64_t offset, std::vector<std::byte>& scratch) const
+std::span<const std::byte> SignalData::Value(std::uint64_t offset, ViewBuffer& scratch) const
 {
     if (offset > m_data.Size() || m_data.Size() - offset < 4U) {
         throw Error(errc::FormatError,

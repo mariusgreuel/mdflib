@@ -17,6 +17,7 @@
 namespace mdf::detail {
 
 class Diagnostics;
+class BlockCache;
 class FileSource;
 
 class GroupReader
@@ -24,7 +25,7 @@ class GroupReader
 public:
     /// Throws errc::UnsupportedFeature for unsorted data groups and for data
     /// storage not supported yet (compression, column storage).
-    GroupReader(const FileSource& source, const model::DataGroup& dg, const model::ChannelGroup& cg,
+    GroupReader(const FileSource& source, BlockCache* cache, const model::DataGroup& dg, const model::ChannelGroup& cg,
                 const Diagnostics& diagnostics, const std::stop_token& stop);
 
     /// Number of records available: cg_cycle_count, limited to the records
@@ -46,8 +47,7 @@ public:
                       Visit&& visit) const;
 
     /// Reads `count` records starting at `first` (must be within range).
-    [[nodiscard]] std::span<const std::byte> Records(std::uint64_t first, std::size_t count,
-                                                     std::vector<std::byte>& scratch) const;
+    [[nodiscard]] std::span<const std::byte> Records(std::uint64_t first, std::size_t count, ViewBuffer& scratch) const;
 
 private:
     static void CheckCancelled(const std::stop_token& stop);
@@ -61,12 +61,12 @@ private:
 class SignalData
 {
 public:
-    SignalData(const FileSource& source, const model::Channel& ch, const Diagnostics& diagnostics,
+    SignalData(const FileSource& source, BlockCache* cache, const model::Channel& ch, const Diagnostics& diagnostics,
                const std::stop_token& stop);
 
     /// Value bytes at `offset` (as stored in the record). Throws
     /// errc::FormatError if the offset or length is outside the signal data.
-    [[nodiscard]] std::span<const std::byte> Value(std::uint64_t offset, std::vector<std::byte>& scratch) const;
+    [[nodiscard]] std::span<const std::byte> Value(std::uint64_t offset, ViewBuffer& scratch) const;
 
 private:
     DataStream m_data;
@@ -78,7 +78,7 @@ void GroupReader::ForEachChunk(std::uint64_t first, std::uint64_t count, std::si
 {
     const std::uint64_t n_total = ClipCount(first, count);
     const std::size_t per_chunk = std::max<std::size_t>(chunk, 1U);
-    std::vector<std::byte> scratch;
+    ViewBuffer scratch;
     for (std::uint64_t done = 0; done < n_total;) {
         CheckCancelled(stop);
         const auto n = static_cast<std::size_t>(std::min<std::uint64_t>(per_chunk, n_total - done));

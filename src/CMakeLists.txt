@@ -20,8 +20,10 @@ add_library(mdflib_obj OBJECT
     api/groups.cpp
     api/sample_reader.cpp
     api/types.cpp
+    detail/codec/codec.cpp
     detail/conv/converter.cpp
     detail/conv/formula.cpp
+    detail/data/block_cache.cpp
     detail/data/channel_decoder.cpp
     detail/data/channel_reader.cpp
     detail/data/data_stream.cpp

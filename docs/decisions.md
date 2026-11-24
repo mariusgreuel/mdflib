@@ -179,3 +179,26 @@ An invalid formula is logged once, and its values evaluate to NaN.
 - If the data holds fewer records than `cg_cycle_count`, the available records are read and a
   warning is logged.
 - A VLSD offset or length outside the signal data throws `errc::FormatError`.
+
+### D19 — Compressed data and the block cache
+- **Where it plugs in:** a DZ block is a fragment of a `DataStream`, like a plain data block.
+  It's resolved from its 24-byte DZ header only; nothing is decompressed when the stream opens.
+- **Validation:**
+  - DZ blocks are accepted directly or in DL chains. The spec requires an HL in front of DLs with
+    DZ blocks, but a missing HL is tolerated.
+  - Plain and DZ blocks may be mixed in one list.
+  - `dz_org_block_type` must match the expected type (DT or SD).
+- **Unsupported:** unknown HL flags, unknown zip types and custom compression (254) are rejected
+  as `UnsupportedFeature`. The spec says readers must not process such lists.
+- **Cache:** decompressed blocks go into one cache per `File`, shared by all readers. It is an
+  LRU keyed by the DZ block's file offset, with a byte budget from
+  `OpenOptions::blockCacheSize`, 64 MiB by default.
+  - Sequential scans therefore decompress every block once.
+  - Repeated range reads of the same region hit the cache.
+  - The most recently used block is always kept.
+  - Loads run outside the lock, so readers on several threads decompress in parallel.
+- **Pinned views:** `DataStream::View` returns zero-copy spans into cached blocks and keeps them
+  alive through `ViewBuffer::pin`. Eviction therefore never invalidates a span in use.
+- **Validation of decompressed data:** the output must be exactly `dz_org_data_length` bytes;
+  any mismatch, corruption or truncation is `errc::DecompressionError`, carrying the DZ block
+  offset.

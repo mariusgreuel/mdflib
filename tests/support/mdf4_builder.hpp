@@ -288,6 +288,34 @@ public:
         return Block("SD", {}, data);
     }
 
+    /// DZBLOCK replacing a block of type `org_type` (e.g. "DT") whose data
+    /// section of `org_length` bytes was compressed into `compressed`.
+    std::uint64_t Dz(std::string_view org_type, std::uint8_t zip_type, std::uint32_t parameter,
+                     std::uint64_t org_length, std::span<const std::byte> compressed)
+    {
+        std::vector<std::byte> data;
+        detail::ByteWriter w(data);
+        w.FixedString(org_type, 2);
+        w.U8(zip_type);
+        w.U8(0);
+        w.U32(parameter);
+        w.U64(org_length);
+        w.U64(compressed.size());
+        w.Bytes(compressed);
+        return Block("DZ", {}, data);
+    }
+
+    /// HLBLOCK in front of the DL list starting at `dl_first`.
+    std::uint64_t Hl(std::uint64_t dl_first, std::uint8_t zip_type, std::uint16_t flags = 0)
+    {
+        std::vector<std::byte> data;
+        detail::ByteWriter w(data);
+        w.U16(flags);
+        w.U8(zip_type);
+        w.Zeros(5);
+        return Block("HL", {dl_first}, data);
+    }
+
     /// DLBLOCK referencing `blocks`; written with an offset list (offsets are
     /// taken from `offsets`, or zero) unless `equal_length` is given.
     std::uint64_t Dl(const std::vector<std::uint64_t>& blocks, std::uint64_t next = 0,

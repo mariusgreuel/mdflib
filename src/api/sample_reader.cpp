@@ -27,8 +27,9 @@ struct SampleReaderImpl
     SampleReaderImpl(const Access::ChannelParts& group, std::span<const mdf::Channel> channels, SampleRange range,
                      std::size_t chunk_size)
         : diagnostics(group.file->logger),
-          reader(*group.file->source, *group.dg, *group.cg, diagnostics, std::stop_token{}), next(range.first),
-          end(range.first + reader.ClipCount(range.first, range.count)), chunk(std::max<std::size_t>(chunk_size, 1U))
+          reader(*group.file->source, group.file->cache.get(), *group.dg, *group.cg, diagnostics, std::stop_token{}),
+          next(range.first), end(range.first + reader.ClipCount(range.first, range.count)),
+          chunk(std::max<std::size_t>(chunk_size, 1U))
     {
         entries.reserve(channels.size());
         for (const auto& channel : channels) {
@@ -94,7 +95,7 @@ struct SampleReaderImpl
     Diagnostics diagnostics;
     GroupReader reader;
     std::vector<Entry> entries;
-    std::vector<std::byte> scratch;
+    ViewBuffer scratch;
     std::uint64_t next;
     std::uint64_t end;
     std::size_t chunk;

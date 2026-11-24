@@ -2,6 +2,7 @@
 
 #include <mdf/channel.hpp>
 #include <mdf/data_group.hpp>
+#include <mdf/file.hpp>
 
 #include <utility>
 
@@ -29,6 +30,8 @@ struct Access
     {
         return {c.m_file, c.m_dg, c.m_cg, c.m_ch};
     }
+    [[nodiscard]] static const FileImpl* Impl(const mdf::File& f) noexcept { return f.m_impl; }
+
     [[nodiscard]] static ChannelParts Parts(const mdf::ChannelGroup& g) noexcept
     {
         return {g.m_file, g.m_dg, g.m_cg, nullptr};

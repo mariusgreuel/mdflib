@@ -17,6 +17,7 @@ std::unique_ptr<FileImpl> OpenFile(const std::filesystem::path& path, const Open
 
     auto impl = std::make_unique<FileImpl>();
     impl->logger = options.logger;
+    impl->cache = std::make_unique<BlockCache>(options.blockCacheSize);
     impl->source = OpenFileSource(path, options.ioMode, diagnostics);
 
     std::vector<std::byte> scratch;

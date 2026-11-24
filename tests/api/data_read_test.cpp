@@ -374,9 +374,10 @@ TEST(DataLayouts, NoDataBlock)
 
 TEST(DataLayouts, UnsupportedStorageIsReported)
 {
-    const auto compressed = SingleChannelFile(
-        1, 1, [](Mdf4Builder& b, std::span<const std::byte>) { return b.Block("DZ", {}, std::vector<std::byte>(24)); });
-    EXPECT_EQ(ReadError(compressed).code(), mdf::errc::UnsupportedFeature);
+    const auto custom_compression = SingleChannelFile(1, 1, [](Mdf4Builder& b, std::span<const std::byte>) {
+        return b.Dz("DT", 254, 0, 1, std::vector<std::byte>(4)); /* custom */
+    });
+    EXPECT_EQ(ReadError(custom_compression).code(), mdf::errc::UnsupportedFeature);
 
     const auto unsorted =
         SingleChannelFile(1, 1, [](Mdf4Builder& b, std::span<const std::byte> data) { return b.Dt(data); }, 2);

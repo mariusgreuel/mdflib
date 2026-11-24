@@ -18,10 +18,10 @@ Rationale for the choices is in [decisions.md](decisions.md).
 | MDF3 parser/writer       | MDF4 parser: metadata          [done] |
 | (detail::mdf3) [planned] | MDF4 writer                 [planned] |
 +--------------------------+--------------------------------------+
-| Data pipeline (detail::data): DT/DL/SD, VLSD,           [done] |
-|   record decoding; HL/DZ, unsorted index, LRU cache   [planned] |
+| Data pipeline (detail::data): DT/DL/SD, VLSD, HL/DZ,    [done] |
+|   record decoding, LRU block cache; unsorted index    [planned] |
 | Conversions (detail::conv) + formula evaluator           [done] |
-| Codecs (detail::codec): deflate, zstd, lz4, transpose [planned] |
+| Codecs (detail::codec): deflate, zstd, lz4, transpose    [done] |
 +-----------------------------------------------------------------+
 | Foundation                                                [done] |
 |   FileSource (mmap / buffered / memory), ByteReader/Writer,     |
@@ -42,8 +42,9 @@ src/                      error.cpp, logger.cpp, version.cpp
 src/api/                  public handle classes (file, groups, channel, types)
 src/detail/               internals, namespace mdf::detail
   io/                     FileSource implementations
+  codec/                  Decompress/Compress (zlib-ng, zstd, lz4), transposition
   util/                   endian, byte reader/writer, float16, narrow_cast, path, text, cancellation
-  data/                   bit fields, DataStream, ChannelDecoder, GroupReader, ChannelReader
+  data/                   bit fields, DataStream, BlockCache, ChannelDecoder, GroupReader, ChannelReader
   conv/                   Converter (CC evaluation), Formula
   model/                  version-neutral model (model.hpp)
   mdf4/                   block reader, metadata parser
@@ -91,7 +92,7 @@ builds. Version: generated `mdf/version.hpp` (`mdf::version_*`, `mdf::LibraryVer
   major/minor are avoided because glibc defines them as macros), and the enums `ChannelType`,
   `SyncType`, `DataType`, `ConversionType`, `SourceType`, `BusType`. The enums use the MDF 4
   numeric values, preserve unknown values, and each has a `ToString`.
-- `mdf/file.hpp`: `OpenOptions{logger, ioMode}`,
+- `mdf/file.hpp`: `OpenOptions{logger, ioMode, blockCacheSize}`,
   `File::Open(path, options, std::stop_token)`, and a move-only `File` with: path, version,
   version string, program ID, finalized state and flags, `Header()`, `History()`,
   `DataGroup(i)`/`DataGroups()`, `FindChannel(name)`.
@@ -204,15 +205,19 @@ Performance-specialised bulk decoders follow in milestone 9.
 Channel::Read* / SampleReader
    └─ ChannelReader (detail/data/channel_reader.*)       one per call / per reader
         ├─ GroupReader  (group_reader.*)  records of a sorted DG, chunked, count clipped
-        │    └─ DataStream (data_stream.*) DT | DL→DT… → fragments; View = zero-copy if possible
+        │    └─ DataStream (data_stream.*) DT | DZ | [HL→]DL→(DT|DZ)… → fragments
+        │         ├─ codec (detail/codec/codec.*) inflate / zstd / lz4 + un-transpose
+        │         └─ BlockCache (block_cache.*) per File, LRU by DZ offset, byte budget
         ├─ ChannelDecoder (channel_decoder.*) value class, BitLayout, field bytes, invalidation
         ├─ Converter (detail/conv/converter.*) CC evaluation; Formula (formula.*) for cc_type 3
-        └─ SignalData (group_reader.*)    VLSD: DataStream over SD | DL→SD…, (UINT32 len, bytes)
+        └─ SignalData (group_reader.*)    VLSD: DataStream over SD/DZ blocks, (UINT32 len, bytes)
 ```
 
 - **DataStream** reads only block headers (`Block::ReadHeader`), so huge DT blocks are never
-  copied. Fragment sizes come from the block headers (D18). Its `View` returns a span into the
-  mapping when a range lies inside one block, and copies across block boundaries.
+  copied. Fragment sizes come from the block headers (D18). DZ fragments are decompressed on
+  first access, through the file's `BlockCache` (D19). `View(offset, size, ViewBuffer&)` gives a
+  zero-copy span when the range lies inside one fragment: into the mapping, or into a cached
+  decompressed block pinned by the `ViewBuffer`. Ranges crossing fragments are copied.
 - **Chunking:** `RecordsPerChunk` keeps chunks of `Channel::Read*` around 4 MiB of records.
   `SampleReader` uses its own chunk size (default 65,536 records).
 - **Value classes:** Unsigned, Signed, Float (16/32/64 bit), Index (virtual channels: raw value
@@ -220,23 +225,20 @@ Channel::Read* / SampleReader
   A VLSD channel holds a little-endian offset into the signal data.
 - **Conversion range semantics** follow the channel: `[min, max]` for integers, `[min, max)` for
   floats. Nested scale conversions are limited to depth 16, which also stops cycles.
-- **Not supported yet** (`errc::UnsupportedFeature`): DZ/HL (milestone 5), unsorted DGs and
-  VLSD channel groups (milestone 8), LD/DV/DI, MLSD, VLSC.
+- **Not supported yet** (`errc::UnsupportedFeature`): unsorted DGs and VLSD channel groups
+  (milestone 8), LD/DV/DI, MLSD, VLSC, custom compression (254).
 
 ## 8. Planned internals
 
 1. **MDF3 block parsing.** Fixed-layout blocks with 32-bit links, mapped into the same model.
 2. **Text/metadata.** MDF4 is done. MDF3 TX still needs converting from Latin-1/code page to UTF-8.
-3. **Compression.** HL→DZ (inflate/zstd/lz4 plus un-transpose) plugs into `DataStream` as a
-   fragment type. Decompressed blocks go into a bounded LRU cache, and only the blocks needed
-   are decompressed.
-4. **Unsorted files.** A one-time, cancellable scan builds a sparse index per record ID (block
+3. **Unsorted files.** A one-time, cancellable scan builds a sparse index per record ID (block
    and offset every N records). Sample ranges can then be read without building a sorted copy.
-5. **MDF3 conversions:** linear, polynomial, exponential, logarithmic, rational, formula (reuses
+4. **MDF3 conversions:** linear, polynomial, exponential, logarithmic, rational, formula (reuses
    `Formula`), table with and without interpolation, text table, text range, date/time.
-6. **Writer.** Builds the model first, then serialises it for the target version. Data goes in
+5. **Writer.** Builds the model first, then serialises it for the target version. Data goes in
    DT blocks, or in DL+DZ/HL blocks when compression is on (block size configurable, default
    4 MiB; transposition for fixed-length records). Links are patched once the data is written.
-7. **Threading.** A `File` can be read from several threads at once: the model is immutable
-   after opening, and every read creates its own decoder state. Future caches will be locked.
+6. **Threading.** A `File` can be read from several threads at once: the model is immutable
+   after opening, every read creates its own decoder state, and the block cache is locked.
    A `Writer` is single-threaded.

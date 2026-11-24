@@ -47,7 +47,7 @@ std::size_t ForEachRecord(const ChannelReader& reader, SampleRange range, std::u
 }
 
 double PhysicalOf(const ChannelReader& reader, const std::byte* record, std::uint64_t index,
-                  std::vector<std::byte>& scratch)
+                  detail::ViewBuffer& scratch)
 {
     const auto& decoder = reader.Decoder();
     if (decoder.IsNumeric()) {
@@ -103,7 +103,7 @@ std::size_t ReadRawIntegers(const ChannelReader& reader, SampleRange range, std:
 std::uint64_t Channel::AvailableSampleCount(std::stop_token stop) const
 {
     const detail::Diagnostics diagnostics(m_file->logger);
-    return detail::GroupReader(*m_file->source, *m_dg, *m_cg, diagnostics, stop).SampleCount();
+    return detail::GroupReader(*m_file->source, m_file->cache.get(), *m_dg, *m_cg, diagnostics, stop).SampleCount();
 }
 
 std::size_t Channel::ReadRawInto(SampleRange range, std::span<double> out, std::stop_token stop) const
@@ -132,7 +132,7 @@ std::size_t Channel::ReadPhysicalInto(SampleRange range, std::span<double> out, 
 {
     const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop);
     RequirePhysicalNumbers(reader);
-    std::vector<std::byte> scratch;
+    detail::ViewBuffer scratch;
     return ForEachRecord(reader, range, out.size(), stop,
                          [&](const std::byte* record, std::uint64_t index, std::size_t i) {
                              out[i] = PhysicalOf(reader, record, index, scratch);
@@ -158,7 +158,7 @@ std::vector<double> Channel::ReadPhysical(SampleRange range, std::stop_token sto
     const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop);
     RequirePhysicalNumbers(reader);
     std::vector<double> values(reader.Group().ClipCount(range.first, range.count));
-    std::vector<std::byte> scratch;
+    detail::ViewBuffer scratch;
     ForEachRecord(reader, range, values.size(), stop, [&](const std::byte* record, std::uint64_t index, std::size_t i) {
         values[i] = PhysicalOf(reader, record, index, scratch);
     });
@@ -173,7 +173,7 @@ std::vector<std::string> Channel::ReadText(SampleRange range, std::stop_token st
         NotAvailable(*m_ch, "byte array values have no text representation (use ReadBytes)");
     }
     std::vector<std::string> texts(reader.Group().ClipCount(range.first, range.count));
-    std::vector<std::byte> scratch;
+    detail::ViewBuffer scratch;
     const auto to_text = [](ConvertedValue&& value) -> std::string {
         if (auto* s = std::get_if<std::string>(&value)) {
             return std::move(*s);
@@ -197,7 +197,7 @@ std::vector<std::vector<std::byte>> Channel::ReadBytes(SampleRange range, std::s
 {
     const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop);
     std::vector<std::vector<std::byte>> values(reader.Group().ClipCount(range.first, range.count));
-    std::vector<std::byte> scratch;
+    detail::ViewBuffer scratch;
     ForEachRecord(reader, range, values.size(), stop, [&](const std::byte* record, std::uint64_t, std::size_t i) {
         const auto bytes = reader.Bytes(record, scratch);
         values[i].assign(bytes.begin(), bytes.end());
