@@ -15,6 +15,6 @@ inline constexpr std::string_view version_string_v = "@PROJECT_VERSION@";
 
 /// Version of the linked mdflib binary (may differ from the headers when
 /// linking a shared library).
-[[nodiscard]] MDF_API std::string_view library_version() noexcept;
+[[nodiscard]] MDF_API std::string_view LibraryVersion() noexcept;
 
 } // namespace mdf

@@ -3,7 +3,6 @@
 // once mdf::detail::codec exists; kept as a cheap integration canary.
 
 #include <gtest/gtest.h>
-
 #include <lz4frame.h>
 #include <pugixml.hpp>
 #include <zlib-ng.h>
@@ -16,7 +15,7 @@
 
 namespace {
 
-std::vector<std::uint8_t> make_payload()
+std::vector<std::uint8_t> MakePayload()
 {
     std::vector<std::uint8_t> data(64 * 1024);
     for (std::size_t i = 0; i < data.size(); ++i) {
@@ -27,7 +26,7 @@ std::vector<std::uint8_t> make_payload()
 
 TEST(ThirdParty, ZlibNgDeflateRoundTrip)
 {
-    const auto input = make_payload();
+    const auto input = MakePayload();
 
     std::vector<std::uint8_t> compressed(zng_compressBound(input.size()));
     std::size_t compressed_size = compressed.size();
@@ -43,7 +42,7 @@ TEST(ThirdParty, ZlibNgDeflateRoundTrip)
 
 TEST(ThirdParty, ZstdRoundTrip)
 {
-    const auto input = make_payload();
+    const auto input = MakePayload();
 
     std::vector<std::uint8_t> compressed(ZSTD_compressBound(input.size()));
     const std::size_t compressed_size =
@@ -51,8 +50,7 @@ TEST(ThirdParty, ZstdRoundTrip)
     ASSERT_FALSE(ZSTD_isError(compressed_size)) << ZSTD_getErrorName(compressed_size);
 
     std::vector<std::uint8_t> output(input.size());
-    const std::size_t output_size =
-        ZSTD_decompress(output.data(), output.size(), compressed.data(), compressed_size);
+    const std::size_t output_size = ZSTD_decompress(output.data(), output.size(), compressed.data(), compressed_size);
     ASSERT_FALSE(ZSTD_isError(output_size)) << ZSTD_getErrorName(output_size);
     output.resize(output_size);
 
@@ -61,7 +59,7 @@ TEST(ThirdParty, ZstdRoundTrip)
 
 TEST(ThirdParty, Lz4FrameRoundTrip)
 {
-    const auto input = make_payload();
+    const auto input = MakePayload();
 
     std::vector<std::uint8_t> compressed(LZ4F_compressFrameBound(input.size(), nullptr));
     const std::size_t compressed_size =

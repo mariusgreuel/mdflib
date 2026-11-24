@@ -2,7 +2,7 @@
 
 namespace mdf {
 
-std::string_view library_version() noexcept
+std::string_view LibraryVersion() noexcept
 {
     return version_string_v;
 }

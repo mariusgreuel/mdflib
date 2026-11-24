@@ -8,7 +8,7 @@
 
 namespace mdf::detail {
 
-[[nodiscard]] constexpr double half_to_double(std::uint16_t h) noexcept
+[[nodiscard]] constexpr double HalfToDouble(std::uint16_t h) noexcept
 {
     const std::uint64_t sign = static_cast<std::uint64_t>(h & 0x8000U) << 48U;
     const unsigned exp = (h >> 10U) & 0x1FU;
@@ -34,7 +34,7 @@ namespace mdf::detail {
 }
 
 /// Converts with round-to-nearest-even; overflow yields +-Inf.
-[[nodiscard]] constexpr std::uint16_t double_to_half(double value) noexcept
+[[nodiscard]] constexpr std::uint16_t DoubleToHalf(double value) noexcept
 {
     const auto bits = std::bit_cast<std::uint64_t>(value);
     const auto sign = static_cast<std::uint16_t>((bits >> 48U) & 0x8000U);

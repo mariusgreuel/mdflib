@@ -49,10 +49,10 @@ Not yet verified (no CI run so far): Clang, macOS, s390x big-endian.
 ## 3 — MDF4 parser and metadata API (done)
 
 Delivered:
-- `detail::mdf4::Block` (generic block reader), `parse_id_block`, `detail::mdf4::parse`
+- `detail::mdf4::Block` (generic block reader), `ParseIdBlock`, `detail::mdf4::Parse`
   producing `detail::model::File`.
 - Public `File`, `Header`, `HistoryEntry`, `DataGroup`, `ChannelGroup`, `Channel`,
-  `Conversion`, `SourceInfo`, plus enum `to_string`.
+  `Conversion`, `SourceInfo`, plus enum `ToString`.
 - `examples/mdfdump`.
 - Test helper `tests/support/mdf4_builder.hpp` and 34 new tests (91 in total).
 
@@ -75,10 +75,10 @@ Acceptance (verified):
 - [x] Broken optional blocks (TX/MD/CC/SI link outside the file, wrong type, invalid XML,
       conversion cycle): logged as warnings, treated as NIL
 - [x] Link beyond EOF, link cycle (DG, CN), wrong block type, too few links, truncated data,
-      missing HD: well-defined `mdf::Error` (`invalid_link` / `format_error` /
-      `truncated_file`) with the file offset
+      missing HD: well-defined `mdf::Error` (`InvalidLink` / `FormatError` /
+      `TruncatedFile`) with the file offset
 - [x] A non-MDF or empty file gives `errc::not_an_mdf_file`; MDF 3.30 and 5.00 give
-      `unsupported_version`
+      `UnsupportedVersion`
 - [x] Cancellation during parsing throws `OperationCancelled`
 - [x] Tests pass on MSVC (static, shared, release), GCC 15, and GCC 15 with ASan/UBSan
 - [x] `mdfdump` lists the two real MDF4 files in `_old/mdflib_v0/tests/` (4.00 and 4.10,
@@ -140,6 +140,6 @@ Acceptance:
 ## 9 — Finish
 
 Acceptance:
-- [ ] `sample_range(t_begin, t_end)` works with monotonic and non-monotonic masters
+- [ ] `FindSampleRange(t_begin, t_end)` works with monotonic and non-monotonic masters
 - [ ] Benchmark: streaming read of a file larger than RAM, memory stays bounded
 - [ ] Doxygen builds; README has usage examples

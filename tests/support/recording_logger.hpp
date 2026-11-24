@@ -19,18 +19,18 @@ public:
     {
         Severity severity;
         std::string message;
-        std::string block_id;
+        std::string blockId;
         std::optional<std::uint64_t> offset;
     };
 
-    void log(Severity severity, std::string_view message, const LogContext& context) override
+    void Log(Severity severity, std::string_view message, const LogContext& context) override
     {
-        const std::scoped_lock lock(mutex_);
-        entries.push_back({severity, std::string(message), std::string(context.block_id), context.file_offset});
+        const std::scoped_lock lock(m_mutex);
+        entries.push_back({severity, std::string(message), std::string(context.blockId), context.fileOffset});
     }
 
     /// Number of entries with at least `min` severity whose message contains `text`.
-    [[nodiscard]] std::size_t count(std::string_view text, Severity min = Severity::debug) const
+    [[nodiscard]] std::size_t Count(std::string_view text, Severity min = Severity::Debug) const
     {
         std::size_t n = 0;
         for (const auto& e : entries) {
@@ -41,12 +41,12 @@ public:
         return n;
     }
 
-    [[nodiscard]] std::size_t count_at_least(Severity min) const { return count("", min); }
+    [[nodiscard]] std::size_t CountAtLeast(Severity min) const { return Count("", min); }
 
     std::vector<Entry> entries;
 
 private:
-    std::mutex mutex_;
+    std::mutex m_mutex;
 };
 
 } // namespace mdf::test

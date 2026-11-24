@@ -23,7 +23,7 @@ namespace mdf::detail::mdf4 {
 ///    versions) are tolerated and logged.
 ///  - Features not yet supported (compositions, attachments, events, channel
 ///    hierarchy, sample reduction) are logged once and skipped.
-[[nodiscard]] model::File parse(const FileSource& source, const IdBlock& id, const Diagnostics& diagnostics,
+[[nodiscard]] model::File Parse(const FileSource& source, const IdBlock& id, const Diagnostics& diagnostics,
                                 std::stop_token stop);
 
 } // namespace mdf::detail::mdf4

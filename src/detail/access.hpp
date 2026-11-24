@@ -8,7 +8,7 @@ namespace mdf::detail {
 struct Access
 {
     template <typename T, typename... Args>
-    [[nodiscard]] static T make(Args&&... args) noexcept
+    [[nodiscard]] static T Make(Args&&... args) noexcept
     {
         return T(std::forward<Args>(args)...);
     }

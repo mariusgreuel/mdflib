@@ -11,19 +11,19 @@ namespace mdf {
 
 enum class Severity
 {
-    debug,
-    info,
-    warning,
-    error,
+    Debug,
+    Info,
+    Warning,
+    Error,
 };
 
-[[nodiscard]] MDF_API std::string_view to_string(Severity severity) noexcept;
+[[nodiscard]] MDF_API std::string_view ToString(Severity severity) noexcept;
 
 /// Where in the file a diagnostic originates.
 struct LogContext
 {
-    std::string_view block_id{};                ///< e.g. "##CN" or "CN"; empty if unknown
-    std::optional<std::uint64_t> file_offset{}; ///< file position, if known
+    std::string_view blockId{};                ///< e.g. "##CN" or "CN"; empty if unknown
+    std::optional<std::uint64_t> fileOffset{}; ///< file position, if known
 };
 
 /// Receives non-fatal diagnostics (unknown blocks, recoverable format
@@ -33,7 +33,7 @@ class MDF_API Logger
 {
 public:
     virtual ~Logger();
-    virtual void log(Severity severity, std::string_view message, const LogContext& context) = 0;
+    virtual void Log(Severity severity, std::string_view message, const LogContext& context) = 0;
 
 protected:
     Logger() = default;
@@ -42,22 +42,22 @@ protected:
 };
 
 /// A logger that discards everything. Used when no logger is supplied.
-[[nodiscard]] MDF_API Logger& null_logger() noexcept;
+[[nodiscard]] MDF_API Logger& NullLogger() noexcept;
 
 /// Writes "<severity>: <message> [<block> @ 0x<offset>]" lines to a stream.
 /// Messages below the minimum severity are dropped. Output is serialised.
 class MDF_API StreamLogger final : public Logger
 {
 public:
-    explicit StreamLogger(std::ostream& stream, Severity min_severity = Severity::warning) noexcept;
+    explicit StreamLogger(std::ostream& stream, Severity min_severity = Severity::Warning) noexcept;
 
-    void log(Severity severity, std::string_view message, const LogContext& context) override;
+    void Log(Severity severity, std::string_view message, const LogContext& context) override;
 
-    [[nodiscard]] Severity min_severity() const noexcept { return min_severity_; }
+    [[nodiscard]] Severity MinSeverity() const noexcept { return m_minSeverity; }
 
 private:
-    std::ostream* stream_;
-    Severity min_severity_;
+    std::ostream* m_stream;
+    Severity m_minSeverity;
 };
 
 } // namespace mdf

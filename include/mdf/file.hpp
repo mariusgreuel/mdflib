@@ -26,58 +26,58 @@ struct OpenOptions
     /// Receives warnings about unknown or invalid content. Not owned; must
     /// outlive the File. nullptr discards diagnostics.
     Logger* logger = nullptr;
-    IoMode io_mode = IoMode::automatic;
+    IoMode ioMode = IoMode::Automatic;
 };
 
 /// File header information (MDF 4 HDBLOCK / MDF 3 HDBLOCK).
 class MDF_API Header
 {
 public:
-    /// Start of the measurement. UTC, unless is_local_time() is true.
-    [[nodiscard]] TimePoint start_time() const noexcept;
-    [[nodiscard]] bool is_local_time() const noexcept;
-    [[nodiscard]] std::optional<std::chrono::minutes> timezone_offset() const noexcept;
-    [[nodiscard]] std::optional<std::chrono::minutes> dst_offset() const noexcept;
-    [[nodiscard]] std::uint8_t time_quality_class() const noexcept;
-    [[nodiscard]] std::optional<double> start_angle() const noexcept;    ///< radians
-    [[nodiscard]] std::optional<double> start_distance() const noexcept; ///< meters
+    /// Start of the measurement. UTC, unless IsLocalTime() is true.
+    [[nodiscard]] TimePoint StartTime() const noexcept;
+    [[nodiscard]] bool IsLocalTime() const noexcept;
+    [[nodiscard]] std::optional<std::chrono::minutes> TimezoneOffset() const noexcept;
+    [[nodiscard]] std::optional<std::chrono::minutes> DstOffset() const noexcept;
+    [[nodiscard]] std::uint8_t TimeQualityClass() const noexcept;
+    [[nodiscard]] std::optional<double> StartAngle() const noexcept;    ///< radians
+    [[nodiscard]] std::optional<double> StartDistance() const noexcept; ///< meters
 
-    [[nodiscard]] std::string_view comment() const noexcept;
-    [[nodiscard]] std::string_view comment_xml() const noexcept;
-    [[nodiscard]] std::string_view author() const noexcept;
-    [[nodiscard]] std::string_view department() const noexcept;
-    [[nodiscard]] std::string_view project() const noexcept;
-    [[nodiscard]] std::string_view subject() const noexcept;
+    [[nodiscard]] std::string_view Comment() const noexcept;
+    [[nodiscard]] std::string_view CommentXml() const noexcept;
+    [[nodiscard]] std::string_view Author() const noexcept;
+    [[nodiscard]] std::string_view Department() const noexcept;
+    [[nodiscard]] std::string_view Project() const noexcept;
+    [[nodiscard]] std::string_view Subject() const noexcept;
     /// A property from <common_properties> of the header comment.
-    [[nodiscard]] std::optional<std::string_view> property(std::string_view name) const noexcept;
+    [[nodiscard]] std::optional<std::string_view> Property(std::string_view name) const noexcept;
 
 private:
     friend struct detail::Access;
-    explicit Header(const detail::model::Header* h) noexcept : h_(h) {}
+    explicit Header(const detail::model::Header* h) noexcept : m_h(h) {}
 
-    const detail::model::Header* h_;
+    const detail::model::Header* m_h;
 };
 
 /// One entry of the file history (MDF 4 FHBLOCK).
 class MDF_API HistoryEntry
 {
 public:
-    [[nodiscard]] TimePoint time() const noexcept;
-    [[nodiscard]] bool is_local_time() const noexcept;
-    [[nodiscard]] std::optional<std::chrono::minutes> timezone_offset() const noexcept;
-    [[nodiscard]] std::optional<std::chrono::minutes> dst_offset() const noexcept;
-    [[nodiscard]] std::string_view comment() const noexcept;
-    [[nodiscard]] std::string_view comment_xml() const noexcept;
-    [[nodiscard]] std::string_view tool_id() const noexcept;
-    [[nodiscard]] std::string_view tool_vendor() const noexcept;
-    [[nodiscard]] std::string_view tool_version() const noexcept;
-    [[nodiscard]] std::string_view user_name() const noexcept;
+    [[nodiscard]] TimePoint Time() const noexcept;
+    [[nodiscard]] bool IsLocalTime() const noexcept;
+    [[nodiscard]] std::optional<std::chrono::minutes> TimezoneOffset() const noexcept;
+    [[nodiscard]] std::optional<std::chrono::minutes> DstOffset() const noexcept;
+    [[nodiscard]] std::string_view Comment() const noexcept;
+    [[nodiscard]] std::string_view CommentXml() const noexcept;
+    [[nodiscard]] std::string_view ToolId() const noexcept;
+    [[nodiscard]] std::string_view ToolVendor() const noexcept;
+    [[nodiscard]] std::string_view ToolVersion() const noexcept;
+    [[nodiscard]] std::string_view UserName() const noexcept;
 
 private:
     friend struct detail::Access;
-    explicit HistoryEntry(const detail::model::HistoryEntry* e) noexcept : e_(e) {}
+    explicit HistoryEntry(const detail::model::HistoryEntry* e) noexcept : m_e(e) {}
 
-    const detail::model::HistoryEntry* e_;
+    const detail::model::HistoryEntry* m_e;
 };
 
 /// An open MDF file (read access). Move-only.
@@ -92,7 +92,7 @@ public:
     /// Opens a file and parses its metadata.
     /// Throws mdf::Error on fatal errors (I/O, not an MDF file, unsupported
     /// version, broken block structure) and mdf::OperationCancelled.
-    [[nodiscard]] static File open(const std::filesystem::path& path, const OpenOptions& options = {},
+    [[nodiscard]] static File Open(const std::filesystem::path& path, const OpenOptions& options = {},
                                    std::stop_token stop = {});
 
     File(File&& other) noexcept;
@@ -101,29 +101,29 @@ public:
     File& operator=(const File&) = delete;
     ~File();
 
-    [[nodiscard]] const std::filesystem::path& path() const noexcept;
-    [[nodiscard]] Version version() const noexcept;
-    [[nodiscard]] std::string_view version_string() const noexcept;
-    [[nodiscard]] std::string_view program_id() const noexcept;
-    [[nodiscard]] bool is_finalized() const noexcept;
-    [[nodiscard]] std::uint16_t unfinalized_flags() const noexcept;
-    [[nodiscard]] std::uint16_t custom_unfinalized_flags() const noexcept;
+    [[nodiscard]] const std::filesystem::path& Path() const noexcept;
+    [[nodiscard]] mdf::Version Version() const noexcept;
+    [[nodiscard]] std::string_view VersionString() const noexcept;
+    [[nodiscard]] std::string_view ProgramId() const noexcept;
+    [[nodiscard]] bool IsFinalized() const noexcept;
+    [[nodiscard]] std::uint16_t UnfinalizedFlags() const noexcept;
+    [[nodiscard]] std::uint16_t CustomUnfinalizedFlags() const noexcept;
 
-    [[nodiscard]] Header header() const noexcept;
-    [[nodiscard]] std::vector<HistoryEntry> history() const;
+    [[nodiscard]] mdf::Header Header() const noexcept;
+    [[nodiscard]] std::vector<HistoryEntry> History() const;
 
-    [[nodiscard]] std::size_t data_group_count() const noexcept;
-    /// Throws mdf::Error(errc::out_of_range) if index >= data_group_count().
-    [[nodiscard]] DataGroup data_group(std::size_t index) const;
-    [[nodiscard]] std::vector<DataGroup> data_groups() const;
+    [[nodiscard]] std::size_t DataGroupCount() const noexcept;
+    /// Throws mdf::Error(errc::OutOfRange) if index >= DataGroupCount().
+    [[nodiscard]] mdf::DataGroup DataGroup(std::size_t index) const;
+    [[nodiscard]] std::vector<mdf::DataGroup> DataGroups() const;
 
     /// First channel with this name in any channel group.
-    [[nodiscard]] std::optional<Channel> find_channel(std::string_view name) const noexcept;
+    [[nodiscard]] std::optional<mdf::Channel> FindChannel(std::string_view name) const noexcept;
 
 private:
-    explicit File(detail::FileImpl* impl) noexcept : impl_(impl) {}
+    explicit File(detail::FileImpl* impl) noexcept : m_impl(impl) {}
 
-    detail::FileImpl* impl_;
+    detail::FileImpl* m_impl;
 };
 
 } // namespace mdf

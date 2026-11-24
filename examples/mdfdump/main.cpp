@@ -15,7 +15,7 @@
 
 namespace {
 
-std::string format_time(mdf::TimePoint tp)
+std::string FormatTime(mdf::TimePoint tp)
 {
     using namespace std::chrono;
     const auto day = floor<days>(tp);
@@ -26,7 +26,7 @@ std::string format_time(mdf::TimePoint tp)
                        hms.minutes().count(), hms.seconds().count(), hms.subseconds().count());
 }
 
-std::string format_offsets(const std::optional<std::chrono::minutes>& tz, const std::optional<std::chrono::minutes>& dst)
+std::string FormatOffsets(const std::optional<std::chrono::minutes>& tz, const std::optional<std::chrono::minutes>& dst)
 {
     if (!tz) {
         return {};
@@ -34,107 +34,106 @@ std::string format_offsets(const std::optional<std::chrono::minutes>& tz, const 
     return std::format(" (tz {:+} min, dst {:+} min)", tz->count(), dst ? dst->count() : 0);
 }
 
-void print_conversion(const mdf::Conversion& cc, std::string_view indent)
+void PrintConversion(const mdf::Conversion& cc, std::string_view indent)
 {
-    std::cout << std::format("{}conversion: {}", indent, mdf::to_string(cc.type()));
-    if (!cc.name().empty()) {
-        std::cout << std::format(" '{}'", cc.name());
+    std::cout << std::format("{}conversion: {}", indent, mdf::ToString(cc.Type()));
+    if (!cc.Name().empty()) {
+        std::cout << std::format(" '{}'", cc.Name());
     }
-    if (cc.type() == mdf::ConversionType::algebraic) {
-        std::cout << std::format(" {}", cc.formula());
+    if (cc.Type() == mdf::ConversionType::Algebraic) {
+        std::cout << std::format(" {}", cc.Formula());
     }
-    if (!cc.values().empty()) {
+    if (!cc.Values().empty()) {
         std::cout << " values=[";
-        for (std::size_t i = 0; i < cc.values().size(); ++i) {
-            std::cout << (i != 0 ? ", " : "") << cc.values()[i];
+        for (std::size_t i = 0; i < cc.Values().size(); ++i) {
+            std::cout << (i != 0 ? ", " : "") << cc.Values()[i];
         }
         std::cout << "]";
     }
     std::cout << '\n';
-    for (std::size_t i = 0; i < cc.reference_count(); ++i) {
-        if (const auto text = cc.reference_text(i)) {
+    for (std::size_t i = 0; i < cc.ReferenceCount(); ++i) {
+        if (const auto text = cc.ReferenceText(i)) {
             std::cout << std::format("{}  ref[{}] = \"{}\"\n", indent, i, *text);
-        } else if (const auto nested = cc.reference_conversion(i)) {
-            std::cout << std::format("{}  ref[{}] = conversion {}\n", indent, i, mdf::to_string(nested->type()));
+        } else if (const auto nested = cc.ReferenceConversion(i)) {
+            std::cout << std::format("{}  ref[{}] = conversion {}\n", indent, i, mdf::ToString(nested->Type()));
         }
     }
 }
 
-void print_channel(std::size_t index, const mdf::Channel& ch, bool verbose)
+void PrintChannel(std::size_t index, const mdf::Channel& ch, bool verbose)
 {
     std::cout << std::format("      [{:3}] {:<32} {:<10} {:<15} {:<14} byte {:>5} bit {} bits {:>3}{}\n", index,
-                             ch.name(), ch.unit().empty() ? "-" : ch.unit(), mdf::to_string(ch.type()),
-                             mdf::to_string(ch.data_type()), ch.byte_offset(), ch.bit_offset(), ch.bit_count(),
-                             ch.is_master() ? std::format("  master ({})", mdf::to_string(ch.sync_type())) : "");
+                             ch.Name(), ch.Unit().empty() ? "-" : ch.Unit(), mdf::ToString(ch.Type()),
+                             mdf::ToString(ch.DataType()), ch.ByteOffset(), ch.BitOffset(), ch.BitCount(),
+                             ch.IsMaster() ? std::format("  master ({})", mdf::ToString(ch.SyncType())) : "");
     if (!verbose) {
         return;
     }
-    if (!ch.comment().empty()) {
-        std::cout << std::format("            comment: {}\n", ch.comment());
+    if (!ch.Comment().empty()) {
+        std::cout << std::format("            comment: {}\n", ch.Comment());
     }
-    if (ch.has_invalidation_bit()) {
-        std::cout << std::format("            invalidation bit: {}\n", ch.invalidation_bit_position());
+    if (ch.HasInvalidationBit()) {
+        std::cout << std::format("            invalidation bit: {}\n", ch.InvalidationBitPosition());
     }
-    if (const auto src = ch.source()) {
-        std::cout << std::format("            source: {} ({}, {})\n", src->name(), mdf::to_string(src->type()),
-                                 mdf::to_string(src->bus_type()));
+    if (const auto src = ch.Source()) {
+        std::cout << std::format("            source: {} ({}, {})\n", src->Name(), mdf::ToString(src->Type()),
+                                 mdf::ToString(src->BusType()));
     }
-    if (const auto cc = ch.conversion()) {
-        print_conversion(*cc, "            ");
+    if (const auto cc = ch.Conversion()) {
+        PrintConversion(*cc, "            ");
     }
 }
 
-void dump(const mdf::File& file, bool verbose)
+void Dump(const mdf::File& file, bool verbose)
 {
-    std::cout << std::format("File:     {}\n", file.path().string());
-    std::cout << std::format("Version:  {} ({}), program '{}'{}\n", file.version_string(), file.version().number,
-                             file.program_id(),
-                             file.is_finalized() ? ""
-                                                 : std::format(", NOT finalized (0x{:04X}/0x{:04X})",
-                                                               file.unfinalized_flags(),
-                                                               file.custom_unfinalized_flags()));
+    std::cout << std::format("File:     {}\n", file.Path().string());
+    std::cout << std::format("Version:  {} ({}), program '{}'{}\n", file.VersionString(), file.Version().number,
+                             file.ProgramId(),
+                             file.IsFinalized() ? ""
+                                                : std::format(", NOT finalized (0x{:04X}/0x{:04X})",
+                                                              file.UnfinalizedFlags(), file.CustomUnfinalizedFlags()));
 
-    const auto h = file.header();
-    std::cout << std::format("Start:    {} {}{}\n", format_time(h.start_time()), h.is_local_time() ? "local" : "UTC",
-                             format_offsets(h.timezone_offset(), h.dst_offset()));
+    const auto h = file.Header();
+    std::cout << std::format("Start:    {} {}{}\n", FormatTime(h.StartTime()), h.IsLocalTime() ? "local" : "UTC",
+                             FormatOffsets(h.TimezoneOffset(), h.DstOffset()));
     for (const auto& [label, value] :
-         {std::pair{"Author", h.author()}, std::pair{"Department", h.department()}, std::pair{"Project", h.project()},
-          std::pair{"Subject", h.subject()}, std::pair{"Comment", h.comment()}}) {
+         {std::pair{"Author", h.Author()}, std::pair{"Department", h.Department()}, std::pair{"Project", h.Project()},
+          std::pair{"Subject", h.Subject()}, std::pair{"Comment", h.Comment()}}) {
         if (!value.empty()) {
             std::cout << std::format("{:<12}{}\n", std::string(label) + ":", value);
         }
     }
 
-    const auto history = file.history();
+    const auto history = file.History();
     if (!history.empty()) {
         std::cout << "History:\n";
         for (const auto& e : history) {
-            std::cout << std::format("  {} {} {} ({}) {}\n", format_time(e.time()), e.tool_id(), e.tool_version(),
-                                     e.tool_vendor(), e.comment());
+            std::cout << std::format("  {} {} {} ({}) {}\n", FormatTime(e.Time()), e.ToolId(), e.ToolVersion(),
+                                     e.ToolVendor(), e.Comment());
         }
     }
 
-    const auto groups = file.data_groups();
+    const auto groups = file.DataGroups();
     for (std::size_t d = 0; d < groups.size(); ++d) {
         const auto& dg = groups[d];
-        std::cout << std::format("DG {}: record ID size {}, {}{}\n", d, dg.record_id_size(),
-                                 dg.is_sorted() ? "sorted" : "unsorted",
-                                 dg.comment().empty() ? "" : std::format(", '{}'", dg.comment()));
-        const auto cgs = dg.channel_groups();
+        std::cout << std::format("DG {}: record ID size {}, {}{}\n", d, dg.RecordIdSize(),
+                                 dg.IsSorted() ? "sorted" : "unsorted",
+                                 dg.Comment().empty() ? "" : std::format(", '{}'", dg.Comment()));
+        const auto cgs = dg.ChannelGroups();
         for (std::size_t c = 0; c < cgs.size(); ++c) {
             const auto& cg = cgs[c];
             std::cout << std::format("  CG {}: '{}' record ID {}, {} samples, {} data bytes, {} invalidation bytes{}\n",
-                                     c, cg.name(), cg.record_id(), cg.sample_count(), cg.data_bytes(),
-                                     cg.invalidation_bytes(), cg.is_variable_length() ? ", variable length" : "");
-            const auto channels = cg.channels();
+                                     c, cg.Name(), cg.RecordId(), cg.SampleCount(), cg.DataBytes(),
+                                     cg.InvalidationBytes(), cg.IsVariableLength() ? ", variable length" : "");
+            const auto channels = cg.Channels();
             for (std::size_t i = 0; i < channels.size(); ++i) {
-                print_channel(i, channels[i], verbose);
+                PrintChannel(i, channels[i], verbose);
             }
         }
     }
 }
 
-int usage()
+int Usage()
 {
     std::cerr << "usage: mdfdump [--verbose] [--buffered] <file>\n";
     return 2;
@@ -152,22 +151,22 @@ int main(int argc, char** argv)
         if (arg == "--verbose" || arg == "-v") {
             verbose = true;
         } else if (arg == "--buffered") {
-            options.io_mode = mdf::IoMode::buffered;
+            options.ioMode = mdf::IoMode::Buffered;
         } else if (arg.starts_with("-") || !path.empty()) {
-            return usage();
+            return Usage();
         } else {
             path = arg;
         }
     }
     if (path.empty()) {
-        return usage();
+        return Usage();
     }
 
-    mdf::StreamLogger logger(std::cerr, verbose ? mdf::Severity::info : mdf::Severity::warning);
+    mdf::StreamLogger logger(std::cerr, verbose ? mdf::Severity::Info : mdf::Severity::Warning);
     options.logger = &logger;
     try {
-        const auto file = mdf::File::open(path, options);
-        dump(file, verbose);
+        const auto file = mdf::File::Open(path, options);
+        Dump(file, verbose);
         return EXIT_SUCCESS;
     } catch (const mdf::Error& e) {
         std::cerr << "mdfdump: " << e.what() << '\n';

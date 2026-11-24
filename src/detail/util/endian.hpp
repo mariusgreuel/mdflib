@@ -23,7 +23,7 @@ template <typename T>
 concept Loadable = std::is_arithmetic_v<T> && !std::is_same_v<T, bool>;
 
 template <std::integral T>
-[[nodiscard]] constexpr T byteswap(T value) noexcept
+[[nodiscard]] constexpr T ByteSwap(T value) noexcept
 {
 #if defined(__cpp_lib_byteswap)
     return std::byteswap(value);
@@ -66,57 +66,58 @@ template <std::integral T>
 
 /// Unsigned integer type of the same size as T.
 template <Loadable T>
-using uint_of_size_t = std::conditional_t<
-    sizeof(T) == 1, std::uint8_t,
-    std::conditional_t<sizeof(T) == 2, std::uint16_t, std::conditional_t<sizeof(T) == 4, std::uint32_t, std::uint64_t>>>;
+using UintOfSize =
+    std::conditional_t<sizeof(T) == 1, std::uint8_t,
+                       std::conditional_t<sizeof(T) == 2, std::uint16_t,
+                                          std::conditional_t<sizeof(T) == 4, std::uint32_t, std::uint64_t>>>;
 
 /// Loads a T stored with the given byte order from (possibly unaligned) memory.
 template <Loadable T>
-[[nodiscard]] inline T load(const std::byte* src, std::endian order) noexcept
+[[nodiscard]] inline T Load(const std::byte* src, std::endian order) noexcept
 {
-    using U = uint_of_size_t<T>;
+    using U = UintOfSize<T>;
     U raw;
     std::memcpy(&raw, src, sizeof(U));
     if (order != std::endian::native) {
-        raw = byteswap(raw);
+        raw = ByteSwap(raw);
     }
     return std::bit_cast<T>(raw);
 }
 
 template <Loadable T>
-[[nodiscard]] inline T load_le(const std::byte* src) noexcept
+[[nodiscard]] inline T LoadLe(const std::byte* src) noexcept
 {
-    return load<T>(src, std::endian::little);
+    return Load<T>(src, std::endian::little);
 }
 
 template <Loadable T>
-[[nodiscard]] inline T load_be(const std::byte* src) noexcept
+[[nodiscard]] inline T LoadBe(const std::byte* src) noexcept
 {
-    return load<T>(src, std::endian::big);
+    return Load<T>(src, std::endian::big);
 }
 
 /// Stores a T with the given byte order into (possibly unaligned) memory.
 template <Loadable T>
-inline void store(std::byte* dst, T value, std::endian order) noexcept
+inline void Store(std::byte* dst, T value, std::endian order) noexcept
 {
-    using U = uint_of_size_t<T>;
+    using U = UintOfSize<T>;
     auto raw = std::bit_cast<U>(value);
     if (order != std::endian::native) {
-        raw = byteswap(raw);
+        raw = ByteSwap(raw);
     }
     std::memcpy(dst, &raw, sizeof(U));
 }
 
 template <Loadable T>
-inline void store_le(std::byte* dst, T value) noexcept
+inline void StoreLe(std::byte* dst, T value) noexcept
 {
-    store<T>(dst, value, std::endian::little);
+    Store<T>(dst, value, std::endian::little);
 }
 
 template <Loadable T>
-inline void store_be(std::byte* dst, T value) noexcept
+inline void StoreBe(std::byte* dst, T value) noexcept
 {
-    store<T>(dst, value, std::endian::big);
+    Store<T>(dst, value, std::endian::big);
 }
 
 } // namespace mdf::detail

@@ -2,159 +2,159 @@
 
 namespace mdf {
 
-std::string_view to_string(ChannelType value) noexcept
+std::string_view ToString(ChannelType value) noexcept
 {
     switch (value) {
-    case ChannelType::fixed_length:
+    case ChannelType::FixedLength:
         return "fixed_length";
-    case ChannelType::variable_length:
+    case ChannelType::VariableLength:
         return "variable_length";
-    case ChannelType::master:
+    case ChannelType::Master:
         return "master";
-    case ChannelType::virtual_master:
+    case ChannelType::VirtualMaster:
         return "virtual_master";
-    case ChannelType::synchronization:
+    case ChannelType::Synchronization:
         return "synchronization";
-    case ChannelType::maximum_length:
+    case ChannelType::MaximumLength:
         return "maximum_length";
-    case ChannelType::virtual_data:
+    case ChannelType::VirtualData:
         return "virtual_data";
-    case ChannelType::variable_length_size:
+    case ChannelType::VariableLengthSize:
         return "variable_length_size";
     }
     return "unknown";
 }
 
-std::string_view to_string(SyncType value) noexcept
+std::string_view ToString(SyncType value) noexcept
 {
     switch (value) {
-    case SyncType::none:
+    case SyncType::None:
         return "none";
-    case SyncType::time:
+    case SyncType::Time:
         return "time";
-    case SyncType::angle:
+    case SyncType::Angle:
         return "angle";
-    case SyncType::distance:
+    case SyncType::Distance:
         return "distance";
-    case SyncType::index:
+    case SyncType::Index:
         return "index";
     }
     return "unknown";
 }
 
-std::string_view to_string(DataType value) noexcept
+std::string_view ToString(DataType value) noexcept
 {
     switch (value) {
-    case DataType::unsigned_le:
+    case DataType::UnsignedLe:
         return "unsigned_le";
-    case DataType::unsigned_be:
+    case DataType::UnsignedBe:
         return "unsigned_be";
-    case DataType::signed_le:
+    case DataType::SignedLe:
         return "signed_le";
-    case DataType::signed_be:
+    case DataType::SignedBe:
         return "signed_be";
-    case DataType::float_le:
+    case DataType::FloatLe:
         return "float_le";
-    case DataType::float_be:
+    case DataType::FloatBe:
         return "float_be";
-    case DataType::string_latin1:
+    case DataType::StringLatin1:
         return "string_latin1";
-    case DataType::string_utf8:
+    case DataType::StringUtf8:
         return "string_utf8";
-    case DataType::string_utf16_le:
+    case DataType::StringUtf16Le:
         return "string_utf16_le";
-    case DataType::string_utf16_be:
+    case DataType::StringUtf16Be:
         return "string_utf16_be";
-    case DataType::byte_array:
+    case DataType::ByteArray:
         return "byte_array";
-    case DataType::mime_sample:
+    case DataType::MimeSample:
         return "mime_sample";
-    case DataType::mime_stream:
+    case DataType::MimeStream:
         return "mime_stream";
-    case DataType::canopen_date:
+    case DataType::CanOpenDate:
         return "canopen_date";
-    case DataType::canopen_time:
+    case DataType::CanOpenTime:
         return "canopen_time";
-    case DataType::complex_le:
+    case DataType::ComplexLe:
         return "complex_le";
-    case DataType::complex_be:
+    case DataType::ComplexBe:
         return "complex_be";
-    case DataType::string_bom:
+    case DataType::StringBom:
         return "string_bom";
     }
     return "unknown";
 }
 
-std::string_view to_string(ConversionType value) noexcept
+std::string_view ToString(ConversionType value) noexcept
 {
     switch (value) {
-    case ConversionType::identity:
+    case ConversionType::Identity:
         return "identity";
-    case ConversionType::linear:
+    case ConversionType::Linear:
         return "linear";
-    case ConversionType::rational:
+    case ConversionType::Rational:
         return "rational";
-    case ConversionType::algebraic:
+    case ConversionType::Algebraic:
         return "algebraic";
-    case ConversionType::table_interpolated:
+    case ConversionType::TableInterpolated:
         return "table_interpolated";
-    case ConversionType::table:
+    case ConversionType::Table:
         return "table";
-    case ConversionType::value_range_to_value:
+    case ConversionType::ValueRangeToValue:
         return "value_range_to_value";
-    case ConversionType::value_to_text:
+    case ConversionType::ValueToText:
         return "value_to_text";
-    case ConversionType::range_to_text:
+    case ConversionType::RangeToText:
         return "range_to_text";
-    case ConversionType::text_to_value:
+    case ConversionType::TextToValue:
         return "text_to_value";
-    case ConversionType::text_to_text:
+    case ConversionType::TextToText:
         return "text_to_text";
-    case ConversionType::bitfield_text:
+    case ConversionType::BitfieldText:
         return "bitfield_text";
     }
     return "unknown";
 }
 
-std::string_view to_string(SourceType value) noexcept
+std::string_view ToString(SourceType value) noexcept
 {
     switch (value) {
-    case SourceType::other:
+    case SourceType::Other:
         return "other";
-    case SourceType::ecu:
+    case SourceType::Ecu:
         return "ecu";
-    case SourceType::bus:
+    case SourceType::Bus:
         return "bus";
-    case SourceType::io:
+    case SourceType::Io:
         return "io";
-    case SourceType::tool:
+    case SourceType::Tool:
         return "tool";
-    case SourceType::user:
+    case SourceType::User:
         return "user";
     }
     return "unknown";
 }
 
-std::string_view to_string(BusType value) noexcept
+std::string_view ToString(BusType value) noexcept
 {
     switch (value) {
-    case BusType::none:
+    case BusType::None:
         return "none";
-    case BusType::other:
+    case BusType::Other:
         return "other";
-    case BusType::can:
+    case BusType::Can:
         return "can";
-    case BusType::lin:
+    case BusType::Lin:
         return "lin";
-    case BusType::most:
+    case BusType::Most:
         return "most";
-    case BusType::flexray:
+    case BusType::FlexRay:
         return "flexray";
-    case BusType::k_line:
+    case BusType::KLine:
         return "k_line";
-    case BusType::ethernet:
+    case BusType::Ethernet:
         return "ethernet";
-    case BusType::usb:
+    case BusType::Usb:
         return "usb";
     }
     return "unknown";

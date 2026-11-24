@@ -93,12 +93,37 @@ cmake --build build/pkg && ctest --test-dir build/pkg
 - C++20, no compiler extensions, warnings as errors (see `cmake/CompilerWarnings.cmake`;
   GCC has `-Wconversion -Wsign-conversion -Wuseless-cast -Wold-style-cast` among others).
 - Formatting: `.clang-format` (LLVM base, 4 spaces, 120 columns). EditorConfig: LF, UTF-8.
+- Naming (decision D15; encoded in `.clang-tidy`):
+
+  | Kind | Style | Example |
+  |---|---|---|
+  | Types, concepts, type aliases | PascalCase | `ChannelGroup`, `BitLayout` |
+  | Functions and member functions | PascalCase | `File::Open`, `ReadBits`, `SampleCount()` |
+  | Data members (struct/class), public | camelCase | `byteOffset`, `startTimeNs` |
+  | Data members, private/protected | `m_` + camelCase | `m_file`, `m_baseOffset` |
+  | Enum values | PascalCase | `errc::InvalidLink`, `DataType::FloatLe` |
+  | Local variables, parameters | snake_case | `link_count`, `file_size` |
+  | Namespaces, files, macros | snake_case / snake_case / UPPER_CASE | `mdf::detail`, `byte_reader.hpp`, `MDF_API` |
+  | Namespace-scope constants | snake_case | `id_block_size`, `no_index` |
+
+  Exceptions: `mdf::errc` stays lowercase to mirror `std::errc`. Names required by the
+  standard library keep their spelling: `make_error_code`
+  (ADL hook) and `std::error_category` overrides (`name`, `message`,
+  `default_error_condition`). A member function may share its name with a type
+  (`Channel::DataType()`, `File::Header()`); inside such classes, refer to the type as
+  `mdf::DataType`.
+- Check naming with clang-tidy (ships with Visual Studio under `VC\Tools\Llvm\x64\bin`):
+  ```sh
+  clang-tidy -p build/windows-msvc-debug --quiet --extra-arg=-Wno-unused-command-line-argument \
+      $(git ls-files "src/*.cpp" "tests/*.cpp" "examples/*.cpp" | grep -v tests/package)
+  ```
+  Expected output: none. Not yet part of CI.
 - Public headers in `include/mdf/` contain only API; everything else lives in `src/detail/`
   (`namespace mdf::detail`).
 - Exported classes: no STL data members (use pimpl); mark them with `MDF_API`.
 - Errors: see decisions D2. Never invent OS error codes; never throw for recoverable issues
   (log them instead).
-- Long-running operations take a `std::stop_token` and call `detail::throw_if_cancelled`
+- Long-running operations take a `std::stop_token` and call `detail::ThrowIfCancelled`
   at block/chunk granularity.
 - Commit messages: imperative summary line, body explaining what and why.
 
@@ -130,10 +155,10 @@ change against real files manually.
 ## Test helpers
 
 - `tests/support/mdf4_builder.hpp`: `Mdf4Builder` assembles MDF4 files block by block. It has
-  typed helpers (`dg`, `cg`, `cn`, `cc`, `si`, `fh`, `tx`, `md`, `header`) taking
-  designated-initializer field structs, plus `block()` for arbitrary or broken blocks,
-  `set_link()` / `chain()` for linking, and `raw()` for byte-level corruption. It validates
+  typed helpers (`Dg`, `Cg`, `Cn`, `Cc`, `Si`, `Fh`, `Tx`, `Md`, `Header`) taking
+  designated-initializer field structs, plus `Block()` for arbitrary or broken blocks,
+  `SetLink()` / `Chain()` for linking, and `Raw()` for byte-level corruption. It validates
   nothing, by design.
-- `tests/support/recording_logger.hpp`: `RecordingLogger` with `count(text, min_severity)`.
+- `tests/support/recording_logger.hpp`: `RecordingLogger` with `Count(text, min_severity)`.
 - GCC note: give struct members used with designated initializers a default member
   initializer (`{}`), otherwise `-Wmissing-field-initializers` fires.

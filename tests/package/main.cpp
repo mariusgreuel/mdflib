@@ -4,6 +4,6 @@
 
 int main()
 {
-    std::cout << "mdflib " << mdf::library_version() << '\n';
-    return mdf::library_version() == mdf::version_string_v ? 0 : 1;
+    std::cout << "mdflib " << mdf::LibraryVersion() << '\n';
+    return mdf::LibraryVersion() == mdf::version_string_v ? 0 : 1;
 }

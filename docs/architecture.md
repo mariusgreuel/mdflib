@@ -74,64 +74,64 @@ docs/                     this documentation
 target. It is needed because object libraries only contribute objects when linked directly.
 
 Export macro: `MDF_API` from the generated `mdf/export.hpp`; `MDF_STATIC_DEFINE` for static
-builds. Version: generated `mdf/version.hpp` (`mdf::version_*`, `mdf::library_version()`).
+builds. Version: generated `mdf/version.hpp` (`mdf::version_*`, `mdf::LibraryVersion()`).
 
 ## 4. Public API
 
 ### Implemented [done]
-- `mdf/error.hpp`: `enum class errc`, `mdf_category()`, `make_error_code`,
-  `class Error : std::system_error` (with `file_offset()`), `class OperationCancelled`.
-- `mdf/logger.hpp`: `Severity`, `LogContext{block_id, file_offset}`, abstract `Logger`
-  (must be thread-safe), `null_logger()`, `StreamLogger(ostream&, min_severity)`.
-- `mdf/types.hpp`: `IoMode`, `Version{number}` (`major_number()`/`minor_number()`; the names
+- `mdf/error.hpp`: `enum class errc`, `MdfCategory()`, `make_error_code`,
+  `class Error : std::system_error` (with `FileOffset()`), `class OperationCancelled`.
+- `mdf/logger.hpp`: `Severity`, `LogContext{blockId, fileOffset}`, abstract `Logger`
+  (must be thread-safe), `NullLogger()`, `StreamLogger(ostream&, min_severity)`.
+- `mdf/types.hpp`: `IoMode`, `Version{number}` (`MajorNumber()`/`MinorNumber()`; the names
   major/minor are avoided because glibc defines them as macros), and the enums `ChannelType`,
   `SyncType`, `DataType`, `ConversionType`, `SourceType`, `BusType`. The enums use the MDF 4
-  numeric values, preserve unknown values, and each has a `to_string`.
-- `mdf/file.hpp`: `OpenOptions{logger, io_mode}`,
-  `File::open(path, options, std::stop_token)`, and a move-only `File` with: path, version,
-  version string, program ID, finalized state and flags, `header()`, `history()`,
-  `data_group(i)`/`data_groups()`, `find_channel(name)`.
+  numeric values, preserve unknown values, and each has a `ToString`.
+- `mdf/file.hpp`: `OpenOptions{logger, ioMode}`,
+  `File::Open(path, options, std::stop_token)`, and a move-only `File` with: path, version,
+  version string, program ID, finalized state and flags, `Header()`, `History()`,
+  `DataGroup(i)`/`DataGroups()`, `FindChannel(name)`.
   - `Header`: start time (`TimePoint` = `time_point<system_clock, nanoseconds>`), local-time
     flag, time zone and DST offsets, start angle and distance, comment (TX text and raw XML),
-    author/department/project/subject, `property(name)`.
+    author/department/project/subject, `Property(name)`.
   - `HistoryEntry`: time, tool id/vendor/version, user name, comment.
 - `mdf/data_group.hpp`:
-  - `DataGroup`: comment, record ID size, `is_sorted()`, channel groups.
-  - `ChannelGroup`: name, comment, record ID, `sample_count()`, flags, `is_variable_length()`,
-    data/invalidation bytes, channels, `master()`, `find_channel()`, `source()`.
+  - `DataGroup`: comment, record ID size, `IsSorted()`, channel groups.
+  - `ChannelGroup`: name, comment, record ID, `SampleCount()`, flags, `IsVariableLength()`,
+    data/invalidation bytes, channels, `Master()`, `FindChannel()`, `Source()`.
 - `mdf/channel.hpp`:
-  - `Channel`: name, `unit()` (falls back to the conversion's unit), comment, type, sync
-    type, data type, `is_master()`, byte/bit offset, bit count, flags, invalidation bit,
-    precision, value range, limits, `conversion()`, `source()`.
+  - `Channel`: name, `Unit()` (falls back to the conversion's unit), comment, type, sync
+    type, data type, `IsMaster()`, byte/bit offset, bit count, flags, invalidation bit,
+    precision, value range, limits, `Conversion()`, `Source()`.
   - `SourceInfo`: name, path, comment, type, bus type, simulated.
 - `mdf/conversion.hpp`: `Conversion`: type, name, unit, comment, precision, physical range,
-  `values()`, `bit_masks()`, references (`reference_text(i)` / `reference_conversion(i)`),
-  `formula()`, `inverse()`. These are the raw parameters; evaluation follows in milestone 4.
+  `Values()`, `BitMasks()`, references (`ReferenceText(i)` / `ReferenceConversion(i)`),
+  `Formula()`, `Inverse()`. These are the raw parameters; evaluation follows in milestone 4.
 
 Handle design: `DataGroup`, `Channel`, etc. are copyable, non-owning views holding pointers
 into the immutable model. They remain valid while the `File` (or a `File` it was moved into)
 lives. Their constructors are private; `detail::Access` creates them. Collections are returned
-as `std::vector` of handles, alongside count + index accessors that throw `errc::out_of_range`.
+as `std::vector` of handles, alongside count + index accessors that throw `errc::OutOfRange`.
 
 ### Planned [planned]
-- `ChannelGroup::sample_range(t_begin, t_end)` → `SampleRange` (binary search on the master
+- `ChannelGroup::FindSampleRange(t_begin, t_end)` → `SampleRange` (binary search on the master
   channel; if the master is not monotonic, a linear scan is used and a warning logged).
-- `Conversion::apply(double)`, `to_text(raw)`.
-- Reading: `read<T>(channel, SampleRange, std::stop_token)` → `std::vector<T>`,
-  `read_into(channel, range, std::span<T>)`, `read_text(...)`, `read_raw_bytes(...)`, an
+- `Conversion::Apply(double)`, `ToText(raw)`.
+- Reading: `Read<T>(channel, SampleRange, std::stop_token)` → `std::vector<T>`,
+  `ReadInto(channel, range, std::span<T>)`, `ReadText(...)`, `ReadRawBytes(...)`, an
   optional invalid-value mask; `ValueKind {raw, physical, text}`.
-- `SampleReader`: channel group + channel list + range + chunk size; `next(stop_token)`
+- `SampleReader`: channel group + channel list + range + chunk size; `Next(stop_token)`
   yields per-channel spans. All range reads are built on it.
 - `mdf::Writer::create(path, WriterOptions{version, compression{algorithm, transpose, level},
-  logger})`, builders for data groups, channel groups and channels, `write_samples(...)` and
-  `append_record(...)`, and an explicit `finalize()`. The destructor finalizes too, but never
+  logger})`, builders for data groups, channel groups and channels, `WriteSamples(...)` and
+  `AppendRecord(...)`, and an explicit `Finalize()`. The destructor finalizes too, but never
   throws; a failure there is only logged.
 
 ## 5. Foundation (implemented)
 
 ### 5.1 FileSource (`src/detail/io/`)
-Interface: `size()`, `read(offset, span)` (copy), `view(offset, size, scratch)`, which is
-zero-copy when mapped and otherwise fills `scratch`, plus `is_memory_mapped()` and `path()`.
+Interface: `Size()`, `Read(offset, span)` (copy), `View(offset, size, scratch)`, which is
+zero-copy when mapped and otherwise fills `scratch`, plus `IsMemoryMapped()` and `Path()`.
 Every access is range-checked (overflow-safe) and throws `errc::truncated_file` with the
 offset. All implementations are thread-safe.
 
@@ -141,40 +141,40 @@ offset. All implementations are thread-safe.
 | Buffered | `buffered_file.cpp` | `std::ifstream` + mutex, reads in ≤1 GiB chunks |
 | Memory | `file_source.cpp` | Owns a `std::vector<std::byte>`; used by tests and in-memory data |
 
-`open_file_source(path, IoMode, Diagnostics)` selects the implementation (see D4).
+`OpenFileSource(path, IoMode, Diagnostics)` selects the implementation (see D4).
 
 ### 5.2 Byte order (`src/detail/util/endian.hpp`)
-`byteswap` (constexpr; compiler intrinsics at run time), `load<T>/store<T>(ptr, endian)` and the
-`_le/_be` shorthands. All are memcpy-based, so unaligned access is safe. Block fields are always
+`ByteSwap` (constexpr; compiler intrinsics at run time), `Load<T>/Store<T>(ptr, endian)` and the
+`Le/Be` shorthands. All are memcpy-based, so unaligned access is safe. Block fields are always
 little-endian. Channel values follow the channel's byte order.
 
 ### 5.3 ByteReader / ByteWriter (`byte_reader.hpp`, `byte_writer.hpp`)
 - `ByteReader`: bounds-checked sequential little-endian reader over a span. It knows the
   absolute file offset of its data and throws `errc::format_error` at that offset on
-  truncation. Supports `bytes(n)`, `chars(n)`, `skip`, `seek`.
-- `ByteWriter`: appends to a `std::vector<std::byte>`. Supports `fixed_string`, `zeros`,
-  `align(n)`, and `patch<T>(pos, v)` for links that are only known later.
+  truncation. Supports `Bytes(n)`, `Chars(n)`, `Skip`, `Seek`.
+- `ByteWriter`: appends to a `std::vector<std::byte>`. Supports `FixedString`, `Zeros`,
+  `Align(n)`, and `Patch<T>(pos, v)` for links that are only known later.
 
 ### 5.4 Bit fields (`src/detail/data/bit_field.hpp`)
-`BitLayout{byte_offset, bit_offset 0..7, bit_count 1..64, byte_order}` with `read_bits`,
-`read_signed_bits`, `sign_extend` and `write_bits` (preserves neighbouring bits). See D7.
+`BitLayout{byteOffset, bitOffset 0..7, bitCount 1..64, byteOrder}` with `ReadBits`,
+`ReadSignedBits`, `SignExtend` and `WriteBits` (preserves neighbouring bits). See D7.
 Performance-specialised bulk decoders follow in milestone 4.
 
 ### 5.5 Other
-- `float16.hpp`: `half_to_double`, `double_to_half` (round-to-nearest-even, Inf/NaN preserved).
+- `float16.hpp`: `HalfToDouble`, `DoubleToHalf` (round-to-nearest-even, Inf/NaN preserved).
 - `diagnostics.hpp`: `Diagnostics` wraps `Logger*` (never null) with `std::format` helpers
-  `debug/info/warning/error(LogContext, fmt, args...)`. It formats only when a real logger is
+  `Debug/Info/Warning/Error(LogContext, fmt, args...)`. It formats only when a real logger is
   attached.
-- `cancellation.hpp`: `throw_if_cancelled(std::stop_token)`.
-- `path.hpp`: `path_to_utf8()` for messages (never throws on Windows).
+- `cancellation.hpp`: `ThrowIfCancelled(std::stop_token)`.
+- `path.hpp`: `PathToUtf8()` for messages (never throws on Windows).
 
 ## 6. MDF4 metadata parsing (implemented)
 
 - **Opening** (`detail/file_impl.cpp`): open the FileSource, parse the ID block, then dispatch
   on `id_ver`. 400–499 go to the MDF4 parser; above 430 a warning is logged. 300–399 are
-  rejected as `unsupported_version` until milestone 7; anything else is `unsupported_version`.
+  rejected as `UnsupportedVersion` until milestone 7; anything else is `UnsupportedVersion`.
   An unfinalized file (`UnFinMF `) is opened with a warning and its flags are exposed.
-- **Blocks** (`detail/mdf4/block.*`): `Block::read` checks that the header fits in the file,
+- **Blocks** (`detail/mdf4/block.*`): `Block::Read` checks that the header fits in the file,
   starts with `##`, has `length ≥ 24 + 8·link_count`, and ends within the file. It returns the
   type, the links (missing ones read as NIL) and a data span (zero-copy when mapped).
 - **Parser** (`detail/mdf4/parser.cpp`): HD (must be at 64), the FH chain, and DG → CG → CN.

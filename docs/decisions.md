@@ -32,10 +32,10 @@ MDF3/MDF4 hidden in `detail`).
 - OS errors keep their original code: `GetLastError()` → `std::system_category()`,
   POSIX syscalls `errno` → `std::system_category()`, C/C++ library `errno` →
   `std::generic_category()`. They are never translated into mdflib codes.
-- mdflib's own failures use `mdf::errc` with `mdf::mdf_category()`.
+- mdflib's own failures use `mdf::errc` with `mdf::MdfCategory()`.
 - `std::ifstream` provides no error code. On open failure the `errno` set by the C runtime is
-  used if non-zero, otherwise `mdf::errc::io_error`. A short read always reports `io_error`.
-- Cancellation throws `mdf::OperationCancelled` (`errc::operation_cancelled`).
+  used if non-zero, otherwise `mdf::errc::IoError`. A short read always reports `IoError`.
+- Cancellation throws `mdf::OperationCancelled` (`errc::OperationCancelled`).
 - Non-fatal problems (unknown blocks, recoverable format violations, fallbacks) go to the
   `mdf::Logger` interface and never throw.
 
@@ -45,11 +45,11 @@ Classes exported from the shared library hold no STL members (MSVC C4251). Examp
 with state will use the pimpl idiom.
 
 ### D4 — File access
-- `IoMode::automatic` maps on 64-bit platforms and falls back to buffered I/O if mapping
+- `IoMode::Automatic` maps on 64-bit platforms and falls back to buffered I/O if mapping
   fails (logged at `info`). 32-bit builds use buffered I/O by default (address space).
 - The whole file is mapped read-only; the OS pages it in on demand, so files larger than RAM
   work. Known limitation: if another process truncates a mapped file, access faults
-  (SIGBUS / access violation). `IoMode::buffered` is the documented workaround.
+  (SIGBUS / access violation). `IoMode::Buffered` is the documented workaround.
 
 ### D5 — Third-party integration
 - zstd, lz4 and pugixml are compiled as CMake OBJECT libraries from their sources and become
@@ -114,5 +114,24 @@ Metadata sizes are small, so the copies are negligible.
 
 ### D14 — Comments and units
 TX and MD blocks are both exposed as `text`: the TX content, or the `<TX>` element of the XML.
-For MD blocks the raw XML is also available (`comment_xml()`). `Channel::unit()` falls back to
+For MD blocks the raw XML is also available (`CommentXml()`). `Channel::Unit()` falls back to
 the conversion's unit when the channel has no `cn_md_unit`, as the spec requires.
+
+### D15 — Naming convention
+Requested by the project owner after milestone 3, and applied to all existing code:
+- **PascalCase:** types, functions and member functions, enum values.
+- **camelCase:** data members. Private and protected data members get an `m_` prefix; public
+  struct members get no prefix.
+- **snake_case (unchanged):** local variables, parameters, namespaces, file names and
+  namespace-scope constants. The request did not cover these.
+
+The full table, with examples, is in [development.md](development.md#conventions). It is
+encoded in `.clang-tidy` (`readability-identifier-naming`).
+
+Exceptions:
+- `mdf::errc` mirrors `std::errc`.
+- `make_error_code` is an ADL customisation point.
+- `std::error_category` overrides keep the standard's names.
+
+Planned names follow the same rules. `ChannelGroup::sample_range` becomes `FindSampleRange`,
+because `SampleRange` is the name of the result type.

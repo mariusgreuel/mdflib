@@ -7,7 +7,7 @@
 namespace mdf::detail {
 
 /// Throws mdf::OperationCancelled if a stop was requested.
-inline void throw_if_cancelled(const std::stop_token& token)
+inline void ThrowIfCancelled(const std::stop_token& token)
 {
     if (token.stop_requested()) {
         throw OperationCancelled();

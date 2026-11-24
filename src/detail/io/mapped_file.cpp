@@ -4,13 +4,12 @@
 // so files larger than RAM work as long as they fit in the address space.
 // Note: if another process truncates the file while it is mapped, accessing
 // the vanished pages raises SIGBUS / an access violation; this is inherent to
-// memory mapping. Use IoMode::buffered for files that may shrink.
-
-#include "detail/io/file_source.hpp"
-
-#include "detail/util/path.hpp"
+// memory mapping. Use IoMode::Buffered for files that may shrink.
 
 #include <mdf/error.hpp>
+
+#include "detail/io/file_source.hpp"
+#include "detail/util/path.hpp"
 
 #include <cstring>
 #include <format>
@@ -39,7 +38,7 @@
 
 namespace mdf::detail {
 
-bool memory_mapping_supported() noexcept
+bool MemoryMappingSupported() noexcept
 {
     return MDF_HAVE_MMAP != 0;
 }
@@ -48,25 +47,24 @@ bool memory_mapping_supported() noexcept
 
 namespace {
 
-[[noreturn]] void throw_os_error(std::error_code ec, std::string_view what, const std::filesystem::path& path)
+[[noreturn]] void ThrowOsError(std::error_code ec, std::string_view what, const std::filesystem::path& path)
 {
-    throw Error(ec, std::format("{} '{}'", what, path_to_utf8(path)));
+    throw Error(ec, std::format("{} '{}'", what, PathToUtf8(path)));
 }
 
 /// On 32-bit platforms a file may be larger than the address space.
-void check_addressable([[maybe_unused]] std::uint64_t size, [[maybe_unused]] const std::filesystem::path& path)
+void CheckAddressable([[maybe_unused]] std::uint64_t size, [[maybe_unused]] const std::filesystem::path& path)
 {
     if constexpr (sizeof(std::size_t) < sizeof(std::uint64_t)) {
         if (size > std::numeric_limits<std::size_t>::max()) {
-            throw Error(errc::unsupported_feature,
-                        std::format("file '{}' exceeds the address space", path_to_utf8(path)));
+            throw Error(errc::UnsupportedFeature, std::format("file '{}' exceeds the address space", PathToUtf8(path)));
         }
     }
 }
 
 #if defined(_WIN32)
 
-std::error_code last_os_error() noexcept
+std::error_code LastOsError() noexcept
 {
     return {static_cast<int>(::GetLastError()), std::system_category()};
 }
@@ -75,23 +73,23 @@ std::error_code last_os_error() noexcept
 class HandleGuard
 {
 public:
-    explicit HandleGuard(HANDLE h) noexcept : handle_(h) {}
+    explicit HandleGuard(HANDLE h) noexcept : m_handle(h) {}
     ~HandleGuard()
     {
-        if (handle_ != nullptr && handle_ != INVALID_HANDLE_VALUE) {
-            ::CloseHandle(handle_);
+        if (m_handle != nullptr && m_handle != INVALID_HANDLE_VALUE) {
+            ::CloseHandle(m_handle);
         }
     }
     HandleGuard(const HandleGuard&) = delete;
     HandleGuard& operator=(const HandleGuard&) = delete;
 
 private:
-    HANDLE handle_;
+    HANDLE m_handle;
 };
 
 #else
 
-std::error_code last_os_error() noexcept
+std::error_code LastOsError() noexcept
 {
     return {errno, std::system_category()};
 }
@@ -101,80 +99,80 @@ std::error_code last_os_error() noexcept
 class MappedFile final : public FileSource
 {
 public:
-    explicit MappedFile(const std::filesystem::path& path) : FileSource(path) { map(); }
+    explicit MappedFile(const std::filesystem::path& path) : FileSource(path) { Map(); }
 
-    ~MappedFile() override { unmap(); }
+    ~MappedFile() override { Unmap(); }
 
-    [[nodiscard]] std::uint64_t size() const noexcept override { return size_; }
+    [[nodiscard]] std::uint64_t Size() const noexcept override { return m_size; }
 
-    void read(std::uint64_t offset, std::span<std::byte> dst) const override
+    void Read(std::uint64_t offset, std::span<std::byte> dst) const override
     {
-        check_range(offset, dst.size());
+        CheckRange(offset, dst.size());
         if (!dst.empty()) {
-            std::memcpy(dst.data(), data_ + offset, dst.size());
+            std::memcpy(dst.data(), m_data + offset, dst.size());
         }
     }
 
-    [[nodiscard]] std::span<const std::byte> view(std::uint64_t offset, std::size_t count,
+    [[nodiscard]] std::span<const std::byte> View(std::uint64_t offset, std::size_t count,
                                                   std::vector<std::byte>& /*scratch*/) const override
     {
-        check_range(offset, count);
+        CheckRange(offset, count);
         if (count == 0) {
             return {};
         }
-        return {data_ + offset, count};
+        return {m_data + offset, count};
     }
 
-    [[nodiscard]] bool is_memory_mapped() const noexcept override { return true; }
+    [[nodiscard]] bool IsMemoryMapped() const noexcept override { return true; }
 
 private:
 #if defined(_WIN32)
-    void map()
+    void Map()
     {
-        HANDLE file = ::CreateFileW(path().c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+        HANDLE file = ::CreateFileW(Path().c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
                                     OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file == INVALID_HANDLE_VALUE) {
-            throw_os_error(last_os_error(), "cannot open file", path());
+            ThrowOsError(LastOsError(), "cannot open file", Path());
         }
         const HandleGuard file_guard(file);
 
         LARGE_INTEGER file_size{};
         if (::GetFileSizeEx(file, &file_size) == 0) {
-            throw_os_error(last_os_error(), "cannot determine size of", path());
+            ThrowOsError(LastOsError(), "cannot determine size of", Path());
         }
-        size_ = static_cast<std::uint64_t>(file_size.QuadPart);
-        if (size_ == 0) {
+        m_size = static_cast<std::uint64_t>(file_size.QuadPart);
+        if (m_size == 0) {
             return; // empty files cannot be mapped; nothing to read anyway
         }
-        check_addressable(size_, path());
+        CheckAddressable(m_size, Path());
 
         HANDLE mapping = ::CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
         if (mapping == nullptr) {
-            throw_os_error(last_os_error(), "cannot create file mapping for", path());
+            ThrowOsError(LastOsError(), "cannot create file mapping for", Path());
         }
         const HandleGuard mapping_guard(mapping);
 
         void* view = ::MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
         if (view == nullptr) {
-            throw_os_error(last_os_error(), "cannot map view of", path());
+            ThrowOsError(LastOsError(), "cannot map view of", Path());
         }
-        data_ = static_cast<const std::byte*>(view);
+        m_data = static_cast<const std::byte*>(view);
         // The view keeps the mapping and the file alive; both handles close here.
     }
 
-    void unmap() noexcept
+    void Unmap() noexcept
     {
-        if (data_ != nullptr) {
-            ::UnmapViewOfFile(data_);
-            data_ = nullptr;
+        if (m_data != nullptr) {
+            ::UnmapViewOfFile(m_data);
+            m_data = nullptr;
         }
     }
 #else
-    void map()
+    void Map()
     {
-        const int fd = ::open(path().c_str(), O_RDONLY | O_CLOEXEC);
+        const int fd = ::open(Path().c_str(), O_RDONLY | O_CLOEXEC);
         if (fd < 0) {
-            throw_os_error(last_os_error(), "cannot open file", path());
+            ThrowOsError(LastOsError(), "cannot open file", Path());
         }
         struct FdGuard
         {
@@ -184,52 +182,52 @@ private:
 
         struct stat st{};
         if (::fstat(fd, &st) != 0) {
-            throw_os_error(last_os_error(), "cannot determine size of", path());
+            ThrowOsError(LastOsError(), "cannot determine size of", Path());
         }
         if (!S_ISREG(st.st_mode)) {
             throw Error(std::make_error_code(std::errc::invalid_argument),
-                        std::format("'{}' is not a regular file", path_to_utf8(path())));
+                        std::format("'{}' is not a regular file", PathToUtf8(Path())));
         }
-        size_ = static_cast<std::uint64_t>(st.st_size);
-        if (size_ == 0) {
+        m_size = static_cast<std::uint64_t>(st.st_size);
+        if (m_size == 0) {
             return;
         }
-        check_addressable(size_, path());
+        CheckAddressable(m_size, Path());
 
-        void* addr = ::mmap(nullptr, static_cast<std::size_t>(size_), PROT_READ, MAP_PRIVATE, fd, 0);
+        void* addr = ::mmap(nullptr, static_cast<std::size_t>(m_size), PROT_READ, MAP_PRIVATE, fd, 0);
         if (addr == MAP_FAILED) {
-            throw_os_error(last_os_error(), "cannot memory-map", path());
+            ThrowOsError(LastOsError(), "cannot memory-map", Path());
         }
-        data_ = static_cast<const std::byte*>(addr);
+        m_data = static_cast<const std::byte*>(addr);
         // The mapping stays valid after the descriptor is closed.
     }
 
-    void unmap() noexcept
+    void Unmap() noexcept
     {
-        if (data_ != nullptr) {
-            ::munmap(const_cast<std::byte*>(data_), static_cast<std::size_t>(size_));
-            data_ = nullptr;
+        if (m_data != nullptr) {
+            ::munmap(const_cast<std::byte*>(m_data), static_cast<std::size_t>(m_size));
+            m_data = nullptr;
         }
     }
 #endif
 
-    const std::byte* data_ = nullptr;
-    std::uint64_t size_ = 0;
+    const std::byte* m_data = nullptr;
+    std::uint64_t m_size = 0;
 };
 
 } // namespace
 
-std::unique_ptr<FileSource> open_mapped_file(const std::filesystem::path& path)
+std::unique_ptr<FileSource> OpenMappedFile(const std::filesystem::path& path)
 {
     return std::make_unique<MappedFile>(path);
 }
 
 #else // !MDF_HAVE_MMAP
 
-std::unique_ptr<FileSource> open_mapped_file(const std::filesystem::path& path)
+std::unique_ptr<FileSource> OpenMappedFile(const std::filesystem::path& path)
 {
-    throw Error(errc::unsupported_feature,
-                std::format("memory-mapped files are not supported on this platform ('{}')", path_to_utf8(path)));
+    throw Error(errc::UnsupportedFeature,
+                std::format("memory-mapped files are not supported on this platform ('{}')", PathToUtf8(path)));
 }
 
 #endif

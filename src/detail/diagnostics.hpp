@@ -14,52 +14,52 @@ namespace mdf::detail {
 class Diagnostics
 {
 public:
-    explicit Diagnostics(Logger* logger = nullptr) noexcept : logger_(logger != nullptr ? logger : &null_logger()) {}
+    explicit Diagnostics(Logger* logger = nullptr) noexcept : m_logger(logger != nullptr ? logger : &NullLogger()) {}
 
-    [[nodiscard]] Logger& logger() const noexcept { return *logger_; }
-    [[nodiscard]] bool enabled() const noexcept { return logger_ != &null_logger(); }
+    [[nodiscard]] Logger& GetLogger() const noexcept { return *m_logger; }
+    [[nodiscard]] bool Enabled() const noexcept { return m_logger != &NullLogger(); }
 
-    void log(Severity severity, const LogContext& context, std::string_view message) const
+    void Log(Severity severity, const LogContext& context, std::string_view message) const
     {
-        logger_->log(severity, message, context);
+        m_logger->Log(severity, message, context);
     }
 
     template <typename... Args>
-    void debug(const LogContext& context, std::format_string<Args...> fmt, Args&&... args) const
+    void Debug(const LogContext& context, std::format_string<Args...> fmt, Args&&... args) const
     {
-        emit(Severity::debug, context, fmt, std::forward<Args>(args)...);
+        Emit(Severity::Debug, context, fmt, std::forward<Args>(args)...);
     }
 
     template <typename... Args>
-    void info(const LogContext& context, std::format_string<Args...> fmt, Args&&... args) const
+    void Info(const LogContext& context, std::format_string<Args...> fmt, Args&&... args) const
     {
-        emit(Severity::info, context, fmt, std::forward<Args>(args)...);
+        Emit(Severity::Info, context, fmt, std::forward<Args>(args)...);
     }
 
     template <typename... Args>
-    void warning(const LogContext& context, std::format_string<Args...> fmt, Args&&... args) const
+    void Warning(const LogContext& context, std::format_string<Args...> fmt, Args&&... args) const
     {
-        emit(Severity::warning, context, fmt, std::forward<Args>(args)...);
+        Emit(Severity::Warning, context, fmt, std::forward<Args>(args)...);
     }
 
     template <typename... Args>
-    void error(const LogContext& context, std::format_string<Args...> fmt, Args&&... args) const
+    void Error(const LogContext& context, std::format_string<Args...> fmt, Args&&... args) const
     {
-        emit(Severity::error, context, fmt, std::forward<Args>(args)...);
+        Emit(Severity::Error, context, fmt, std::forward<Args>(args)...);
     }
 
 private:
     template <typename... Args>
-    void emit(Severity severity, const LogContext& context, std::format_string<Args...> fmt, Args&&... args) const
+    void Emit(Severity severity, const LogContext& context, std::format_string<Args...> fmt, Args&&... args) const
     {
-        if (!enabled()) {
+        if (!Enabled()) {
             return;
         }
         const std::string message = std::format(fmt, std::forward<Args>(args)...);
-        logger_->log(severity, message, context);
+        m_logger->Log(severity, message, context);
     }
 
-    Logger* logger_;
+    Logger* m_logger;
 };
 
 } // namespace mdf::detail

@@ -1,8 +1,8 @@
 #pragma once
 
-#include "detail/util/endian.hpp"
-
 #include <mdf/error.hpp>
+
+#include "detail/util/endian.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -13,86 +13,86 @@ namespace mdf::detail {
 
 /// Bounds-checked sequential reader for little-endian block data (all MDF
 /// block fields are little-endian, independent of the host).
-/// Reading past the end throws mdf::Error(errc::format_error) carrying the
+/// Reading past the end throws mdf::Error(errc::FormatError) carrying the
 /// absolute file offset, computed from base_offset.
 class ByteReader
 {
 public:
     explicit ByteReader(std::span<const std::byte> data, std::uint64_t base_offset = 0) noexcept
-        : data_(data), base_offset_(base_offset)
+        : m_data(data), m_baseOffset(base_offset)
     {}
 
     template <Loadable T>
-    [[nodiscard]] T read()
+    [[nodiscard]] T Read()
     {
-        require(sizeof(T));
-        const T value = load_le<T>(data_.data() + pos_);
-        pos_ += sizeof(T);
+        Require(sizeof(T));
+        const T value = LoadLe<T>(m_data.data() + m_pos);
+        m_pos += sizeof(T);
         return value;
     }
 
-    [[nodiscard]] std::uint8_t u8() { return read<std::uint8_t>(); }
-    [[nodiscard]] std::uint16_t u16() { return read<std::uint16_t>(); }
-    [[nodiscard]] std::uint32_t u32() { return read<std::uint32_t>(); }
-    [[nodiscard]] std::uint64_t u64() { return read<std::uint64_t>(); }
-    [[nodiscard]] std::int8_t i8() { return read<std::int8_t>(); }
-    [[nodiscard]] std::int16_t i16() { return read<std::int16_t>(); }
-    [[nodiscard]] std::int32_t i32() { return read<std::int32_t>(); }
-    [[nodiscard]] std::int64_t i64() { return read<std::int64_t>(); }
-    [[nodiscard]] float f32() { return read<float>(); }
-    [[nodiscard]] double f64() { return read<double>(); }
+    [[nodiscard]] std::uint8_t U8() { return Read<std::uint8_t>(); }
+    [[nodiscard]] std::uint16_t U16() { return Read<std::uint16_t>(); }
+    [[nodiscard]] std::uint32_t U32() { return Read<std::uint32_t>(); }
+    [[nodiscard]] std::uint64_t U64() { return Read<std::uint64_t>(); }
+    [[nodiscard]] std::int8_t I8() { return Read<std::int8_t>(); }
+    [[nodiscard]] std::int16_t I16() { return Read<std::int16_t>(); }
+    [[nodiscard]] std::int32_t I32() { return Read<std::int32_t>(); }
+    [[nodiscard]] std::int64_t I64() { return Read<std::int64_t>(); }
+    [[nodiscard]] float F32() { return Read<float>(); }
+    [[nodiscard]] double F64() { return Read<double>(); }
 
     /// Returns the next n bytes as a view and advances.
-    [[nodiscard]] std::span<const std::byte> bytes(std::size_t n)
+    [[nodiscard]] std::span<const std::byte> Bytes(std::size_t n)
     {
-        require(n);
-        const auto result = data_.subspan(pos_, n);
-        pos_ += n;
+        Require(n);
+        const auto result = m_data.subspan(m_pos, n);
+        m_pos += n;
         return result;
     }
 
     /// Returns the next n bytes as characters (not NUL-trimmed) and advances.
-    [[nodiscard]] std::string_view chars(std::size_t n)
+    [[nodiscard]] std::string_view Chars(std::size_t n)
     {
-        const auto b = bytes(n);
+        const auto b = Bytes(n);
         return {reinterpret_cast<const char*>(b.data()), b.size()};
     }
 
-    void skip(std::size_t n)
+    void Skip(std::size_t n)
     {
-        require(n);
-        pos_ += n;
+        Require(n);
+        m_pos += n;
     }
 
-    void seek(std::size_t pos)
+    void Seek(std::size_t pos)
     {
-        if (pos > data_.size()) {
-            fail(pos);
+        if (pos > m_data.size()) {
+            Fail(pos);
         }
-        pos_ = pos;
+        m_pos = pos;
     }
 
-    [[nodiscard]] std::size_t position() const noexcept { return pos_; }
-    [[nodiscard]] std::size_t size() const noexcept { return data_.size(); }
-    [[nodiscard]] std::size_t remaining() const noexcept { return data_.size() - pos_; }
-    [[nodiscard]] std::uint64_t file_offset() const noexcept { return base_offset_ + pos_; }
+    [[nodiscard]] std::size_t Position() const noexcept { return m_pos; }
+    [[nodiscard]] std::size_t Size() const noexcept { return m_data.size(); }
+    [[nodiscard]] std::size_t Remaining() const noexcept { return m_data.size() - m_pos; }
+    [[nodiscard]] std::uint64_t FileOffset() const noexcept { return m_baseOffset + m_pos; }
 
 private:
-    void require(std::size_t n) const
+    void Require(std::size_t n) const
     {
-        if (n > data_.size() - pos_) {
-            fail(pos_);
+        if (n > m_data.size() - m_pos) {
+            Fail(m_pos);
         }
     }
 
-    [[noreturn]] void fail(std::size_t pos) const
+    [[noreturn]] void Fail(std::size_t pos) const
     {
-        throw Error(errc::format_error, "block data truncated", base_offset_ + pos);
+        throw Error(errc::FormatError, "block data truncated", m_baseOffset + pos);
     }
 
-    std::span<const std::byte> data_;
-    std::uint64_t base_offset_;
-    std::size_t pos_ = 0;
+    std::span<const std::byte> m_data;
+    std::uint64_t m_baseOffset;
+    std::size_t m_pos = 0;
 };
 
 } // namespace mdf::detail

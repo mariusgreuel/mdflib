@@ -1,8 +1,8 @@
-#include "detail/access.hpp"
-#include "detail/model/model.hpp"
-
 #include <mdf/data_group.hpp>
 #include <mdf/error.hpp>
+
+#include "detail/access.hpp"
+#include "detail/model/model.hpp"
 
 #include <format>
 
@@ -12,94 +12,136 @@ using detail::Access;
 
 // --- DataGroup ----------------------------------------------------------------
 
-std::string_view DataGroup::comment() const noexcept { return dg_->comment.text; }
-std::string_view DataGroup::comment_xml() const noexcept { return dg_->comment.xml; }
-std::uint8_t DataGroup::record_id_size() const noexcept { return dg_->record_id_size; }
+std::string_view DataGroup::Comment() const noexcept
+{
+    return m_dg->comment.text;
+}
+std::string_view DataGroup::CommentXml() const noexcept
+{
+    return m_dg->comment.xml;
+}
+std::uint8_t DataGroup::RecordIdSize() const noexcept
+{
+    return m_dg->recordIdSize;
+}
 
-bool DataGroup::is_sorted() const noexcept
+bool DataGroup::IsSorted() const noexcept
 {
     // Several channel groups (including VLSD groups) share one data block only
     // when records are distinguished by record IDs, i.e. unsorted.
-    return dg_->channel_groups.size() <= 1;
+    return m_dg->channelGroups.size() <= 1;
 }
 
-std::size_t DataGroup::channel_group_count() const noexcept { return dg_->channel_groups.size(); }
-
-ChannelGroup DataGroup::channel_group(std::size_t index) const
+std::size_t DataGroup::ChannelGroupCount() const noexcept
 {
-    if (index >= dg_->channel_groups.size()) {
-        throw Error(errc::out_of_range, std::format("channel group index {} out of range (count {})", index,
-                                                    dg_->channel_groups.size()));
+    return m_dg->channelGroups.size();
+}
+
+ChannelGroup DataGroup::ChannelGroup(std::size_t index) const
+{
+    if (index >= m_dg->channelGroups.size()) {
+        throw Error(errc::OutOfRange,
+                    std::format("channel group index {} out of range (count {})", index, m_dg->channelGroups.size()));
     }
-    return Access::make<ChannelGroup>(file_, &dg_->channel_groups[index]);
+    return Access::Make<mdf::ChannelGroup>(m_file, &m_dg->channelGroups[index]);
 }
 
-std::vector<ChannelGroup> DataGroup::channel_groups() const
+std::vector<ChannelGroup> DataGroup::ChannelGroups() const
 {
-    std::vector<ChannelGroup> result;
-    result.reserve(dg_->channel_groups.size());
-    for (const auto& cg : dg_->channel_groups) {
-        result.push_back(Access::make<ChannelGroup>(file_, &cg));
+    std::vector<mdf::ChannelGroup> result;
+    result.reserve(m_dg->channelGroups.size());
+    for (const auto& cg : m_dg->channelGroups) {
+        result.push_back(Access::Make<mdf::ChannelGroup>(m_file, &cg));
     }
     return result;
 }
 
 // --- ChannelGroup -------------------------------------------------------------
 
-std::string_view ChannelGroup::name() const noexcept { return cg_->acquisition_name; }
-std::string_view ChannelGroup::comment() const noexcept { return cg_->comment.text; }
-std::string_view ChannelGroup::comment_xml() const noexcept { return cg_->comment.xml; }
-std::uint64_t ChannelGroup::record_id() const noexcept { return cg_->record_id; }
-std::uint64_t ChannelGroup::sample_count() const noexcept { return cg_->cycle_count; }
-std::uint16_t ChannelGroup::flags() const noexcept { return cg_->flags; }
-bool ChannelGroup::is_variable_length() const noexcept { return cg_->is_vlsd() || cg_->is_vlsc(); }
-std::uint32_t ChannelGroup::data_bytes() const noexcept { return cg_->data_bytes; }
-std::uint32_t ChannelGroup::invalidation_bytes() const noexcept { return cg_->invalidation_bytes; }
-std::size_t ChannelGroup::channel_count() const noexcept { return cg_->channels.size(); }
-
-Channel ChannelGroup::channel(std::size_t index) const
+std::string_view ChannelGroup::Name() const noexcept
 {
-    if (index >= cg_->channels.size()) {
-        throw Error(errc::out_of_range,
-                    std::format("channel index {} out of range (count {})", index, cg_->channels.size()));
-    }
-    return Access::make<Channel>(file_, &cg_->channels[index]);
+    return m_cg->acquisitionName;
+}
+std::string_view ChannelGroup::Comment() const noexcept
+{
+    return m_cg->comment.text;
+}
+std::string_view ChannelGroup::CommentXml() const noexcept
+{
+    return m_cg->comment.xml;
+}
+std::uint64_t ChannelGroup::RecordId() const noexcept
+{
+    return m_cg->recordId;
+}
+std::uint64_t ChannelGroup::SampleCount() const noexcept
+{
+    return m_cg->cycleCount;
+}
+std::uint16_t ChannelGroup::Flags() const noexcept
+{
+    return m_cg->flags;
+}
+bool ChannelGroup::IsVariableLength() const noexcept
+{
+    return m_cg->IsVlsd() || m_cg->IsVlsc();
+}
+std::uint32_t ChannelGroup::DataBytes() const noexcept
+{
+    return m_cg->dataBytes;
+}
+std::uint32_t ChannelGroup::InvalidationBytes() const noexcept
+{
+    return m_cg->invalidationBytes;
+}
+std::size_t ChannelGroup::ChannelCount() const noexcept
+{
+    return m_cg->channels.size();
 }
 
-std::vector<Channel> ChannelGroup::channels() const
+Channel ChannelGroup::Channel(std::size_t index) const
 {
-    std::vector<Channel> result;
-    result.reserve(cg_->channels.size());
-    for (const auto& ch : cg_->channels) {
-        result.push_back(Access::make<Channel>(file_, &ch));
+    if (index >= m_cg->channels.size()) {
+        throw Error(errc::OutOfRange,
+                    std::format("channel index {} out of range (count {})", index, m_cg->channels.size()));
+    }
+    return Access::Make<mdf::Channel>(m_file, &m_cg->channels[index]);
+}
+
+std::vector<Channel> ChannelGroup::Channels() const
+{
+    std::vector<mdf::Channel> result;
+    result.reserve(m_cg->channels.size());
+    for (const auto& ch : m_cg->channels) {
+        result.push_back(Access::Make<mdf::Channel>(m_file, &ch));
     }
     return result;
 }
 
-std::optional<Channel> ChannelGroup::master() const noexcept
+std::optional<Channel> ChannelGroup::Master() const noexcept
 {
-    if (cg_->master == detail::model::no_index) {
+    if (m_cg->master == detail::model::no_index) {
         return std::nullopt;
     }
-    return Access::make<Channel>(file_, &cg_->channels[cg_->master]);
+    return Access::Make<mdf::Channel>(m_file, &m_cg->channels[m_cg->master]);
 }
 
-std::optional<Channel> ChannelGroup::find_channel(std::string_view name) const noexcept
+std::optional<Channel> ChannelGroup::FindChannel(std::string_view name) const noexcept
 {
-    for (const auto& ch : cg_->channels) {
+    for (const auto& ch : m_cg->channels) {
         if (ch.name == name) {
-            return Access::make<Channel>(file_, &ch);
+            return Access::Make<mdf::Channel>(m_file, &ch);
         }
     }
     return std::nullopt;
 }
 
-std::optional<SourceInfo> ChannelGroup::source() const noexcept
+std::optional<SourceInfo> ChannelGroup::Source() const noexcept
 {
-    if (cg_->source == detail::model::no_index) {
+    if (m_cg->source == detail::model::no_index) {
         return std::nullopt;
     }
-    return Access::make<SourceInfo>(&file_->sources[cg_->source]);
+    return Access::Make<mdf::SourceInfo>(&m_file->sources[m_cg->source]);
 }
 
 } // namespace mdf

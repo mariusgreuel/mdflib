@@ -9,15 +9,15 @@ namespace mdf {
 
 namespace {
 
-class NullLogger final : public Logger
+class DiscardingLogger final : public Logger
 {
 public:
-    void log(Severity, std::string_view, const LogContext&) override {}
+    void Log(Severity, std::string_view, const LogContext&) override {}
 };
 
 // Shared by all StreamLogger instances: they usually target std::clog/cerr,
 // and a process-wide lock keeps lines from interleaving.
-std::mutex& stream_logger_mutex()
+std::mutex& StreamLoggerMutex()
 {
     static std::mutex mutex;
     return mutex;
@@ -25,16 +25,16 @@ std::mutex& stream_logger_mutex()
 
 } // namespace
 
-std::string_view to_string(Severity severity) noexcept
+std::string_view ToString(Severity severity) noexcept
 {
     switch (severity) {
-    case Severity::debug:
+    case Severity::Debug:
         return "debug";
-    case Severity::info:
+    case Severity::Info:
         return "info";
-    case Severity::warning:
+    case Severity::Warning:
         return "warning";
-    case Severity::error:
+    case Severity::Error:
         return "error";
     }
     return "unknown";
@@ -42,34 +42,34 @@ std::string_view to_string(Severity severity) noexcept
 
 Logger::~Logger() = default;
 
-Logger& null_logger() noexcept
+Logger& NullLogger() noexcept
 {
-    static NullLogger logger;
+    static DiscardingLogger logger;
     return logger;
 }
 
 StreamLogger::StreamLogger(std::ostream& stream, Severity min_severity) noexcept
-    : stream_(&stream), min_severity_(min_severity)
+    : m_stream(&stream), m_minSeverity(min_severity)
 {}
 
-void StreamLogger::log(Severity severity, std::string_view message, const LogContext& context)
+void StreamLogger::Log(Severity severity, std::string_view message, const LogContext& context)
 {
-    if (severity < min_severity_) {
+    if (severity < m_minSeverity) {
         return;
     }
 
-    std::string line = std::format("{}: {}", to_string(severity), message);
-    if (!context.block_id.empty() && context.file_offset) {
-        line += std::format(" [{} @ 0x{:X}]", context.block_id, *context.file_offset);
-    } else if (!context.block_id.empty()) {
-        line += std::format(" [{}]", context.block_id);
-    } else if (context.file_offset) {
-        line += std::format(" [@ 0x{:X}]", *context.file_offset);
+    std::string line = std::format("{}: {}", ToString(severity), message);
+    if (!context.blockId.empty() && context.fileOffset) {
+        line += std::format(" [{} @ 0x{:X}]", context.blockId, *context.fileOffset);
+    } else if (!context.blockId.empty()) {
+        line += std::format(" [{}]", context.blockId);
+    } else if (context.fileOffset) {
+        line += std::format(" [@ 0x{:X}]", *context.fileOffset);
     }
     line += '\n';
 
-    const std::scoped_lock lock(stream_logger_mutex());
-    *stream_ << line << std::flush;
+    const std::scoped_lock lock(StreamLoggerMutex());
+    *m_stream << line << std::flush;
 }
 
 } // namespace mdf

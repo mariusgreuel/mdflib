@@ -27,38 +27,38 @@ public:
     Block() = default;
     Block(const Block&) = delete;
     Block& operator=(const Block&) = delete;
-    Block(Block&&) noexcept = default; // vector move keeps the buffer, so data_ stays valid
+    Block(Block&&) noexcept = default; // vector move keeps the buffer, so m_data stays valid
     Block& operator=(Block&&) noexcept = default;
 
     /// Reads and validates the block at `offset`. Throws mdf::Error:
-    ///  - errc::invalid_link   offset is outside the file or does not point to a block
-    ///  - errc::format_error   inconsistent length / link count
-    ///  - errc::truncated_file block extends beyond the end of the file
-    [[nodiscard]] static Block read(const FileSource& source, std::uint64_t offset);
+    ///  - errc::InvalidLink   offset is outside the file or does not point to a block
+    ///  - errc::FormatError   inconsistent length / link count
+    ///  - errc::TruncatedFile block extends beyond the end of the file
+    [[nodiscard]] static Block Read(const FileSource& source, std::uint64_t offset);
 
     /// Two-character block type, e.g. "CN".
-    [[nodiscard]] std::string_view type() const noexcept { return {id_, 2}; }
-    [[nodiscard]] std::uint64_t offset() const noexcept { return offset_; }
-    [[nodiscard]] std::uint64_t length() const noexcept { return length_; }
+    [[nodiscard]] std::string_view Type() const noexcept { return {m_id, 2}; }
+    [[nodiscard]] std::uint64_t Offset() const noexcept { return m_offset; }
+    [[nodiscard]] std::uint64_t Length() const noexcept { return m_length; }
 
-    [[nodiscard]] std::size_t link_count() const noexcept { return links_.size(); }
+    [[nodiscard]] std::size_t LinkCount() const noexcept { return m_links.size(); }
     /// Link i, or 0 (NIL) if the block has fewer links.
-    [[nodiscard]] std::uint64_t link(std::size_t i) const noexcept { return i < links_.size() ? links_[i] : 0; }
+    [[nodiscard]] std::uint64_t Link(std::size_t i) const noexcept { return i < m_links.size() ? m_links[i] : 0; }
 
-    [[nodiscard]] std::span<const std::byte> data() const noexcept { return data_; }
-    [[nodiscard]] std::uint64_t data_offset() const noexcept
+    [[nodiscard]] std::span<const std::byte> Data() const noexcept { return m_data; }
+    [[nodiscard]] std::uint64_t DataOffset() const noexcept
     {
-        return offset_ + block_header_size + 8U * links_.size();
+        return m_offset + block_header_size + 8U * m_links.size();
     }
-    [[nodiscard]] ByteReader data_reader() const noexcept { return ByteReader(data_, data_offset()); }
+    [[nodiscard]] ByteReader DataReader() const noexcept { return ByteReader(m_data, DataOffset()); }
 
 private:
-    char id_[2] = {};
-    std::uint64_t offset_ = 0;
-    std::uint64_t length_ = 0;
-    std::vector<std::uint64_t> links_;
-    std::span<const std::byte> data_;
-    std::vector<std::byte> storage_; // only used if the source is not memory-mapped
+    char m_id[2] = {};
+    std::uint64_t m_offset = 0;
+    std::uint64_t m_length = 0;
+    std::vector<std::uint64_t> m_links;
+    std::span<const std::byte> m_data;
+    std::vector<std::byte> m_storage; // only used if the source is not memory-mapped
 };
 
 } // namespace mdf::detail::mdf4

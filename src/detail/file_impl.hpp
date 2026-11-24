@@ -1,9 +1,9 @@
 #pragma once
 
+#include <mdf/file.hpp>
+
 #include "detail/io/file_source.hpp"
 #include "detail/model/model.hpp"
-
-#include <mdf/file.hpp>
 
 #include <filesystem>
 #include <memory>
@@ -20,7 +20,7 @@ struct FileImpl
 };
 
 /// Opens the file, identifies the MDF version and parses all metadata.
-[[nodiscard]] std::unique_ptr<FileImpl> open_file(const std::filesystem::path& path, const OpenOptions& options,
-                                                  std::stop_token stop);
+[[nodiscard]] std::unique_ptr<FileImpl> OpenFile(const std::filesystem::path& path, const OpenOptions& options,
+                                                 std::stop_token stop);
 
 } // namespace mdf::detail
