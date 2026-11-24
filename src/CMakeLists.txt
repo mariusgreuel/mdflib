@@ -14,9 +14,17 @@ add_library(mdflib_obj OBJECT
     error.cpp
     logger.cpp
     version.cpp
+    api/channel.cpp
+    api/file.cpp
+    api/groups.cpp
+    api/types.cpp
+    detail/file_impl.cpp
+    detail/id_block.cpp
     detail/io/buffered_file.cpp
     detail/io/file_source.cpp
     detail/io/mapped_file.cpp
+    detail/mdf4/block.cpp
+    detail/mdf4/parser.cpp
 )
 
 target_include_directories(mdflib_obj

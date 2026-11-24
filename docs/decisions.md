@@ -90,3 +90,29 @@ to UTF-8 when read. Paths are `std::filesystem::path`.
 
 ### D11 — Time
 Absolute times use `std::chrono::time_point<std::chrono::system_clock, std::chrono::nanoseconds>`.
+
+### D12 — Parser error policy (MDF4 metadata)
+- **Fatal (throws `mdf::Error`):** broken mandatory structure. This covers the HD block, and in
+  the DG/CG/CN/FH chains: a link outside the file, a link to the wrong block type, a cycle, too
+  few links, or a data section shorter than the spec requires. Without these, the file's layout
+  cannot be trusted.
+- **Recoverable (warning, link treated as NIL):** a broken optional sub-block (TX, MD, CC, SI),
+  invalid XML (the raw XML is kept), or a cyclic conversion reference.
+- **Always propagated:** OS I/O errors and cancellation, even from optional blocks.
+- **Tolerated:** extra links, longer data sections, unknown block types in optional links,
+  unknown enum values, and versions 4.31–4.99 (warning). Version 5.00 or higher is rejected,
+  because the major version signals an incompatible format.
+- **Skipped features:** reported once per file at `info` level, e.g. compositions,
+  attachments, events, channel hierarchy, sample reduction.
+
+### D13 — Public handle classes
+`DataGroup`, `ChannelGroup`, `Channel`, `Conversion`, `SourceInfo`, `Header` and `HistoryEntry`
+are small copyable views (raw pointers into the immutable model), valid while their `File`
+lives. This keeps them cheap and free of STL data members (D3). `File` owns its `FileImpl`
+through a raw pointer (pimpl, move-only). Collections are returned as `std::vector` of handles.
+Metadata sizes are small, so the copies are negligible.
+
+### D14 — Comments and units
+TX and MD blocks are both exposed as `text`: the TX content, or the `<TX>` element of the XML.
+For MD blocks the raw XML is also available (`comment_xml()`). `Channel::unit()` falls back to
+the conversion's unit when the channel has no `cn_md_unit`, as the spec requires.

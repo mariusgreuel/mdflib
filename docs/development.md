@@ -119,3 +119,21 @@ Then run the full test matrix and update D9 in [decisions.md](decisions.md).
 3. Implement it with tests, verify on the available toolchains, tick the acceptance boxes,
    record the commit in the roadmap table, and add any new decisions to
    [decisions.md](decisions.md).
+
+## Tools
+
+`mdfdump [--verbose] [--buffered] <file>` (built with `MDF_BUILD_EXAMPLES`, output in
+`build/<preset>/bin`) prints version, header, history and the DG/CG/CN structure. `--verbose`
+adds comments, sources, conversions and info-level diagnostics. Use it to check a parser
+change against real files manually.
+
+## Test helpers
+
+- `tests/support/mdf4_builder.hpp`: `Mdf4Builder` assembles MDF4 files block by block. It has
+  typed helpers (`dg`, `cg`, `cn`, `cc`, `si`, `fh`, `tx`, `md`, `header`) taking
+  designated-initializer field structs, plus `block()` for arbitrary or broken blocks,
+  `set_link()` / `chain()` for linking, and `raw()` for byte-level corruption. It validates
+  nothing, by design.
+- `tests/support/recording_logger.hpp`: `RecordingLogger` with `count(text, min_severity)`.
+- GCC note: give struct members used with designated initializers a default member
+  initializer (`{}`), otherwise `-Wmissing-field-initializers` fires.

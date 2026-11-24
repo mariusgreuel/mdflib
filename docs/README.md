@@ -22,4 +22,5 @@ See [roadmap.md](roadmap.md) for details.
 
 - Milestone 1 (scaffolding) — done
 - Milestone 2 (I/O, byte order, bit extraction, errors, logging) — done
-- Milestone 3 (MDF4 parser and metadata API) — next
+- Milestone 3 (MDF4 parser and metadata API, mdfdump) — done
+- Milestone 4 (MDF4 data access and conversions) — next

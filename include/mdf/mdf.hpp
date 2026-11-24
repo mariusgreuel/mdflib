@@ -1,8 +1,12 @@
 // Umbrella header for mdflib.
 #pragma once
 
+#include <mdf/channel.hpp>
+#include <mdf/conversion.hpp>
+#include <mdf/data_group.hpp>
 #include <mdf/error.hpp>
 #include <mdf/export.hpp>
+#include <mdf/file.hpp>
 #include <mdf/logger.hpp>
 #include <mdf/types.hpp>
 #include <mdf/version.hpp>

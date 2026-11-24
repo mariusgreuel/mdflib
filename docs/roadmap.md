@@ -1,14 +1,14 @@
 # Roadmap
 
-Each milestone ends with a commit, all tests passing on the local toolchains, and this file
+Each milestone ends with a commit (the table names it by hash or, for the latest, by subject), all tests passing on the local toolchains, and this file
 updated (status, commit, notes). Acceptance criteria are written so a reviewer can verify them.
 
 | # | Milestone | Status | Commit |
 |---|---|---|---|
 | 1 | Scaffolding | done | `c6450aa` |
 | 2 | Foundation: I/O, byte order, bit fields, errors, logging | done | `4b98856` |
-| 3 | MDF4 parser → model → public metadata API, `mdfdump` | next | |
-| 4 | MDF4 data: DT/DL/SD/VLSD, invalidation, range + streaming reads, conversions | planned | |
+| 3 | MDF4 parser → model → public metadata API, `mdfdump` | done | "Add MDF4 metadata parser and public metadata API" |
+| 4 | MDF4 data: DT/DL/SD/VLSD, invalidation, range + streaming reads, conversions | next | |
 | 5 | Compression: DZ/HL decode (all zip types), LRU cache | planned | |
 | 6 | MDF4 writer (uncompressed, then compressed), round-trip tests | planned | |
 | 7 | MDF3 parser, data, conversions, MDF3 writer | planned | |
@@ -46,7 +46,15 @@ Acceptance (verified):
 
 Not yet verified (no CI run so far): Clang, macOS, s390x big-endian.
 
-## 3 — MDF4 parser and metadata API (next)
+## 3 — MDF4 parser and metadata API (done)
+
+Delivered:
+- `detail::mdf4::Block` (generic block reader), `parse_id_block`, `detail::mdf4::parse`
+  producing `detail::model::File`.
+- Public `File`, `Header`, `HistoryEntry`, `DataGroup`, `ChannelGroup`, `Channel`,
+  `Conversion`, `SourceInfo`, plus enum `to_string`.
+- `examples/mdfdump`.
+- Test helper `tests/support/mdf4_builder.hpp` and 34 new tests (91 in total).
 
 Scope:
 - Read the ID block (`MDF     ` / `UnFinMF `; version number and string) and the HD block.
@@ -58,16 +66,32 @@ Scope:
   comments, data types, bit layout, conversion summary).
 - `examples/mdfdump`: prints the structure of a file.
 
-Acceptance:
-- [ ] Hand-built MDF4 files in memory (built with `ByteWriter`) parse into the expected model
-- [ ] Unknown block type, extra links, longer blocks, and a future version (e.g. 4.50): file
+Acceptance (verified):
+- [x] Hand-built MDF4 files (`Mdf4Builder`) parse into the expected model: HD with XML
+      properties, FH, DG/CG/CN, shared CC/SI (each parsed once), nested CC, VLSD channel group,
+      master selection (time preferred)
+- [x] Unknown block type, extra links, longer data section, future version (4.50/4.99): file
       opens, warnings are logged, no exception is thrown
-- [ ] Link beyond EOF, link cycle, wrong block ID: well-defined `mdf::Error`
-      (`invalid_link` / `format_error`) with the file offset
-- [ ] A non-MDF file gives `errc::not_an_mdf_file`; MDF3 gives `unsupported_version` until milestone 7
-- [ ] Tests pass under ASan/UBSan
+- [x] Broken optional blocks (TX/MD/CC/SI link outside the file, wrong type, invalid XML,
+      conversion cycle): logged as warnings, treated as NIL
+- [x] Link beyond EOF, link cycle (DG, CN), wrong block type, too few links, truncated data,
+      missing HD: well-defined `mdf::Error` (`invalid_link` / `format_error` /
+      `truncated_file`) with the file offset
+- [x] A non-MDF or empty file gives `errc::not_an_mdf_file`; MDF 3.30 and 5.00 give
+      `unsupported_version`
+- [x] Cancellation during parsing throws `OperationCancelled`
+- [x] Tests pass on MSVC (static, shared, release), GCC 15, and GCC 15 with ASan/UBSan
+- [x] `mdfdump` lists the two real MDF4 files in `_old/mdflib_v0/tests/` (4.00 and 4.10,
+      written by other tools) without warnings, also under ASan
+- [x] Install and package consumer work with the new headers (static and shared, Windows)
 
-## 4 — MDF4 data
+Notes:
+- Channel compositions (CA/CL/CV/CU/DS), attachments, events, channel hierarchy, sample
+  reduction and remote masters are recognised but skipped. Each is reported once at `info`
+  level, and component channels are not listed.
+- Not yet verified (no CI run so far): Clang, macOS, s390x big-endian.
+
+## 4 — MDF4 data (next)
 
 Scope:
 - Record layout and decoding for every data type: integers, floats incl. float16, strings

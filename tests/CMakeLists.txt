@@ -18,6 +18,8 @@ function(mdf_add_test name)
     add_executable(${name} ${ARG_SOURCES})
     if(ARG_PUBLIC_API)
         target_link_libraries(${name} PRIVATE mdflib::mdflib)
+        # Header-only test helpers (e.g. Mdf4Builder) use detail/util headers.
+        target_include_directories(${name} PRIVATE "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
     else()
         mdf_link_internals(${name} PRIVATE)
         target_include_directories(${name} PRIVATE "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -40,10 +42,12 @@ mdf_add_test(mdf_unit_tests SOURCES
     unit/error_logger_test.cpp
     unit/file_source_test.cpp
     unit/float16_test.cpp
+    unit/mdf4_parser_test.cpp
     unit/platform_test.cpp
     unit/thirdparty_test.cpp
 )
 
 mdf_add_test(mdf_api_tests PUBLIC_API SOURCES
+    api/file_test.cpp
     api/version_test.cpp
 )
