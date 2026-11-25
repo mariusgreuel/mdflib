@@ -182,3 +182,15 @@ library. It may be consulted to cross-check block layouts or behaviour. The spec
 `docs/` remain authoritative, and the draft may contain bugs. Its code must not be committed or
 copied. Only the data files in `_old/mdflib_v0/tests/` (`compare_*_expected.dat/.mf4`: MDF 3.10,
 3.30, 4.00, 4.10, written by other tools) may be copied to `tests/data/` for verification.
+
+## API documentation
+
+`cmake/Documentation.cmake` adds the target `mdflib_docs` when Doxygen is found (top-level builds
+only). It generates HTML from `include/mdf/*.hpp` and `README.md` into `<build>/docs/html`:
+```sh
+cmake --build --preset <preset> --target mdflib_docs
+```
+`mdf::detail` is excluded. Document public API in the headers with `///` comments.
+
+The README usage examples are compiled and run by `tests/api/readme_examples_test.cpp`; update
+both together.

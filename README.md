@@ -2,8 +2,8 @@
 
 C++20 library for reading and writing ASAM MDF 3.x and 4.x measurement files.
 
-> Status: early development. Requirements, decisions, architecture, roadmap and the
-> development guide are in [docs/](docs/README.md).
+> Status: all v1 milestones are implemented (see the [roadmap](docs/roadmap.md)).
+> Requirements, decisions, architecture and the development guide are in [docs/](docs/README.md).
 
 ## Getting the sources
 
@@ -64,3 +64,90 @@ find_package(mdflib REQUIRED)          # after cmake --install
 target_link_libraries(app PRIVATE mdflib::mdflib)
 # or: add_subdirectory(mdflib)
 ```
+
+Include `<mdf/mdf.hpp>`. The API is the same for MDF 3 and MDF 4, sorted and unsorted files.
+Errors are reported as `mdf::Error` (a `std::system_error`); recoverable problems in the file
+go to an optional `mdf::Logger`.
+
+### Reading metadata and values
+
+```cpp
+#include <mdf/mdf.hpp>
+#include <iostream>
+
+mdf::StreamLogger log(std::cerr);                          // warnings about damaged content
+const auto file = mdf::File::Open("measurement.mf4", {.logger = &log});
+
+std::cout << "MDF " << file.VersionString() << ", author " << file.Header().Author() << '\n';
+for (const auto& dg : file.DataGroups()) {
+    for (const auto& group : dg.ChannelGroups()) {
+        for (const auto& channel : group.Channels()) {
+            std::cout << channel.Name() << " [" << channel.Unit() << "]\n";
+        }
+    }
+}
+
+if (const auto speed = file.FindChannel("speed")) {
+    std::vector<double> values = speed->ReadPhysical();             // all samples, converted
+    std::vector<double> raw = speed->ReadRaw({.first = 100, .count = 50});
+    std::vector<std::string> text = speed->ReadText({0, 10});       // e.g. value-to-text results
+}
+```
+
+`Read*Into(range, span)` variants fill caller-owned buffers; `ReadBytes` returns byte arrays,
+`ReadInvalid` the invalidation flags.
+
+### Time ranges and streaming
+
+```cpp
+const auto group = file.DataGroup(0).ChannelGroup(0);
+const mdf::SampleRange range = group.FindSampleRange(10.0, 20.0);  // master in [10 s, 20 s)
+
+mdf::SampleReader reader(group, {*group.Master(), *group.FindChannel("speed")}, range);
+std::stop_source stop;                                   // optional cancellation
+while (reader.Next(stop.get_token())) {
+    std::span<const double> t = reader.Physical(0);
+    std::span<const double> v = reader.Physical(1);      // valid until the next Next()
+    // ... process reader.ChunkSampleCount() samples
+}
+```
+
+`SampleReader` decodes each record once and keeps memory bounded by the chunk size, so files
+larger than RAM can be processed. Every long-running call takes an optional `std::stop_token`
+and throws `mdf::OperationCancelled` when a stop is requested.
+
+### Writing
+
+```cpp
+mdf::WriterOptions options;
+options.compression = {.algorithm = mdf::CompressionAlgorithm::Zstd};  // MDF 4.30, transposed
+// options.version = mdf::Version{330};                                // or an MDF 3.30 file
+
+auto writer = mdf::Writer::Create("out.mf4", options);
+writer.SetAuthor("me");
+auto group = writer.AddChannelGroup("10 ms");
+const auto t = group.AddChannel(mdf::ChannelSpec::Time());
+auto spec = mdf::ChannelSpec::Numeric("speed", mdf::DataType::SignedLe, 16, "km/h");
+spec.conversion = mdf::ConversionSpec::Linear(0.0, 0.01);              // raw -> physical
+const auto speed = group.AddChannel(spec);
+
+for (int i = 0; i < 1000; ++i) {
+    group.SetValue(t, i * 0.01);
+    group.SetValue(speed, 3000 + i);                                    // raw value
+    group.AppendRecord();
+}
+writer.Finalize();  // also done by the destructor (errors are then only logged)
+```
+
+Data is streamed to disk in blocks while records are appended; memory stays bounded.
+
+### Tools
+
+- `mdfdump [--verbose] [--values N] [--scan] <file>` prints the structure, values, or streams
+  all numeric channels (throughput).
+- `mdfgen [--records N] [--compression ...] [--mdf3] <file>` writes a synthetic file.
+
+### API documentation
+
+With Doxygen installed, `cmake --build <build-dir> --target mdflib_docs` generates the HTML
+reference from the public headers into `<build-dir>/docs/html`.

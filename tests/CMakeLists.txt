@@ -58,6 +58,8 @@ mdf_add_test(mdf_api_tests PUBLIC_API SOURCES
     api/data_read_test.cpp
     api/file_test.cpp
     api/mdf3_test.cpp
+    api/readme_examples_test.cpp
+    api/time_range_test.cpp
     api/unsorted_test.cpp
     integration/sample_files_test.cpp
     api/version_test.cpp

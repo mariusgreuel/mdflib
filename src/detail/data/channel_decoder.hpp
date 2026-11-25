@@ -42,6 +42,11 @@ public:
 
     /// Numeric raw value. Precondition: IsNumeric().
     [[nodiscard]] double Raw(const std::byte* record, std::uint64_t index) const noexcept;
+    /// Raw values of `count` records `stride` bytes apart; the first has sample
+    /// index `first`. Same result as Raw() per record, with fast paths for
+    /// byte-aligned 8/16/32/64-bit values. Precondition: IsNumeric().
+    void RawBulk(const std::byte* records, std::size_t count, std::size_t stride, std::uint64_t first,
+                 double* out) const noexcept;
     [[nodiscard]] std::uint64_t RawUnsigned(const std::byte* record) const noexcept;
     [[nodiscard]] std::int64_t RawSigned(const std::byte* record) const noexcept;
 
@@ -52,9 +57,28 @@ public:
     [[nodiscard]] std::uint64_t SignalDataOffset(const std::byte* record) const noexcept;
 
     [[nodiscard]] bool IsInvalid(const std::byte* record) const noexcept;
+    /// False if IsInvalid() is false for every record.
+    [[nodiscard]] bool HasInvalidation() const noexcept { return m_allInvalid || m_hasInvalidationBit; }
 
 private:
+    /// Byte-aligned values of a natural size, loaded directly.
+    enum class Fast : std::uint8_t
+    {
+        None,
+        U8,
+        U16,
+        U32,
+        U64,
+        I8,
+        I16,
+        I32,
+        I64,
+        F32,
+        F64,
+    };
+
     ValueClass m_class = ValueClass::Unsigned;
+    Fast m_fast = Fast::None;
     TextEncoding m_encoding = TextEncoding::Utf8;
     bool m_vlsd = false;
     bool m_allInvalid = false;

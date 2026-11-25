@@ -28,4 +28,4 @@ See [roadmap.md](roadmap.md) for details.
 - Milestone 6 (MDF4 writer) — done
 - Milestone 7 (MDF3 read and write) — done
 - Milestone 8 (unsorted data) — done
-- Milestone 9 (time ranges, performance, docs) — next
+- Milestone 9 (time ranges, performance, docs) — done (Doxygen build not yet verified)

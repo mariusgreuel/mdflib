@@ -44,6 +44,10 @@ if(MDF_BUILD_EXAMPLES)
     add_subdirectory(examples)
 endif()
 
+if(PROJECT_IS_TOP_LEVEL)
+    include(cmake/Documentation.cmake)
+endif()
+
 if(MDF_INSTALL)
     include(cmake/Install.cmake)
 endif()

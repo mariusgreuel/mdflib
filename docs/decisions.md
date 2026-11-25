@@ -314,3 +314,27 @@ An invalid formula is logged once, and its values evaluate to NaN.
   bytes are ignored and the sample counts are clipped to the records found. An unsorted group
   without record IDs is a `FormatError`. If two channel groups share a record ID, the first
   one keeps it (warning).
+
+### D23 — Time ranges and decoding performance
+- **`ChannelGroup::FindSampleRange(begin, end)`** returns the samples whose physical master
+  value lies in the half-open interval [begin, end). This matches `SampleRange`, and adjacent
+  windows don't overlap.
+  - **Monotonic master:** the master is assumed non-decreasing, and the range is found by
+    binary search, O(log n) single-record reads. This works for sorted, unsorted and
+    compressed groups, and for virtual masters.
+  - **Detection:** a full monotonicity check would cost a full scan. Instead, every probe must
+    lie between the values already seen on either side, and the first value must not exceed the
+    last. A violation, or a NaN, switches to a linear scan with a warning. The result then spans
+    from the first to the last sample in the interval, and may include samples outside it.
+    A non-monotonic master that passes every probe is not detected; the result is then that
+    of a binary search.
+  - **Empty results:** `count` 0, with `first` at the insertion point.
+  - **Errors:** NaN bounds, or no numeric master, are `InvalidArgument`.
+- **Bulk decoding:** `ChannelDecoder::RawBulk` and `Converter::ToDoubleBulk` decode and convert
+  a whole chunk per channel. The type dispatch moves out of the per-value loop.
+  - Byte-aligned 8/16/32/64-bit integers and 32/64-bit floats are loaded directly, with a byte
+    swap if needed. Other layouts use the generic bit extractor.
+  - Identity and linear conversions run as plain loops.
+  - They are used by `SampleReader` and by the numeric range reads (`ReadRaw`, `ReadPhysical`,
+    `Read*Into`).
+  - The writer stores byte-aligned values directly too.

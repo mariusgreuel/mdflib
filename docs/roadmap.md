@@ -12,8 +12,8 @@ updated (status, commit, notes). Acceptance criteria are written so a reviewer c
 | 5 | Compression: DZ/HL decode (all zip types), LRU cache | done | `c44e21a` |
 | 6 | MDF4 writer (uncompressed, then compressed), round-trip tests | done | `ad5a84c` |
 | 7 | MDF3 parser, data, conversions, MDF3 writer | done | `6c27640` |
-| 8 | Unsorted data (both versions) | done | "Add unsorted data access" |
-| 9 | Time-range selection, performance tuning, benchmarks, docs (README, Doxygen) | next | |
+| 8 | Unsorted data (both versions) | done | `4f868a2` |
+| 9 | Time-range selection, performance tuning, benchmarks, docs (README, Doxygen) | done | "Add time ranges, bulk decoding and usage docs" |
 
 ---
 
@@ -333,9 +333,37 @@ Notes:
 - The writer always writes sorted files (one channel group per data group).
 - Not supported: VLSC channels (MDF 4.3 size channel), whose VL records are still indexed.
 
-## 9 — Finish (next)
+## 9 — Finish (done)
+
+Delivered:
+- `ChannelGroup::FindSampleRange(begin, end, stop)` (decision D23).
+- Bulk decoding/conversion (`ChannelDecoder::RawBulk`, `Converter::ToDoubleBulk`) used by
+  `SampleReader` and the numeric range reads; direct stores of byte-aligned values in the writer.
+- README usage examples (reading, time ranges, streaming, writing), compiled and run by
+  `tests/api/readme_examples_test.cpp`; Doxygen target `mdflib_docs` (`cmake/Documentation.cmake`).
+- 8 new tests (241 in total).
 
 Acceptance:
-- [ ] `FindSampleRange(t_begin, t_end)` works with monotonic and non-monotonic masters
-- [ ] Benchmark: streaming read of a file larger than RAM, memory stays bounded
-- [ ] Doxygen builds; README has usage examples
+- [x] `FindSampleRange(t_begin, t_end)` works with monotonic and non-monotonic masters:
+  - Binary search for non-decreasing masters, in sorted, ZStd-compressed and MDF 3 files, and
+    for virtual masters: interval edges, empty ranges (insertion point), plateaus.
+  - Sawtooth and NaN masters are detected and scanned with a warning.
+  - NaN bounds and groups without a master are rejected; cancellation works.
+- [x] Benchmark: streaming read of a file larger than RAM, memory stays bounded. 3 billion
+      records (40 GiB of records, 42 GB file, uncompressed MDF 4.10) on a machine with 31.7 GB
+      RAM, written with `mdfgen` and read with `mdfdump --scan`, release build:
+
+      | Step | Peak private memory | Throughput |
+      |---|---|---|
+      | Write | 6 MiB | 176 MiB/s |
+      | Read, memory-mapped | 84 MiB | 355 MiB/s |
+      | Read, buffered | 6 MiB | 209 MiB/s |
+
+  - Mapped mode: the 84 MiB are page tables for the 42 GB mapping (8 bytes per 4 KiB page). Its
+    25 GB working set is file cache that the OS reclaims. These reads are limited by the disk.
+  - From the OS cache (1 GiB file), bulk decoding raised `--scan` throughput from 453 to
+    1065 MiB/s; unsorted data went from 251 to 312 MiB/s.
+- [ ] Doxygen builds. **Not verified**: Doxygen is not installed here. The target is defined
+      and is skipped when Doxygen is missing. README has usage examples [x].
+- [x] Tests pass on MSVC (static, shared, release) and GCC 15 with ASan/UBSan; clang-tidy is clean;
+      install + package consumer works (Windows, static)

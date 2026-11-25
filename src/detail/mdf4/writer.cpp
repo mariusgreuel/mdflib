@@ -425,7 +425,27 @@ void WriterGroup::StartRecords()
 
 void WriterGroup::StoreBits(WriterChannel& ch, std::uint64_t bits)
 {
-    WriteBits(m_record.data(), ch.layout, bits);
+    const auto& layout = ch.layout;
+    std::byte* p = m_record.data() + layout.byteOffset;
+    if (layout.bitOffset == 0) { // fast path: whole bytes (the writer aligns every value)
+        switch (layout.bitCount) {
+        case 8:
+            *p = static_cast<std::byte>(bits);
+            return;
+        case 16:
+            Store<std::uint16_t>(p, static_cast<std::uint16_t>(bits), layout.byteOrder);
+            return;
+        case 32:
+            Store<std::uint32_t>(p, static_cast<std::uint32_t>(bits), layout.byteOrder);
+            return;
+        case 64:
+            Store<std::uint64_t>(p, bits, layout.byteOrder);
+            return;
+        default:
+            break;
+        }
+    }
+    WriteBits(m_record.data(), layout, bits);
 }
 
 void WriterGroup::SetValue(std::size_t channel, double raw)

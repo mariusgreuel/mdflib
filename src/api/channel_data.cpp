@@ -99,6 +99,27 @@ std::size_t ReadRawIntegers(const ChannelReader& reader, SampleRange range, std:
                          });
 }
 
+/// Raw (or physical) values of a numeric channel, decoded and converted a
+/// chunk at a time.
+std::size_t ReadNumbers(const ChannelReader& reader, SampleRange range, std::span<double> out, bool physical,
+                        const std::stop_token& stop)
+{
+    const auto& group = reader.Group();
+    const std::uint64_t count = std::min<std::uint64_t>(group.ClipCount(range.first, range.count), out.size());
+    const std::size_t record_size = group.RecordSize();
+    std::size_t done = 0;
+    group.ForEachChunk(range.first, count, detail::RecordsPerChunk(record_size), stop,
+                       [&](std::uint64_t first, std::span<const std::byte> records, std::size_t n) {
+                           double* dst = out.data() + done;
+                           reader.Decoder().RawBulk(records.data(), n, record_size, first, dst);
+                           if (physical) {
+                               reader.Conversion().ToDoubleBulk(dst, dst, n);
+                           }
+                           done += n;
+                       });
+    return done;
+}
+
 } // namespace
 
 std::uint64_t Channel::AvailableSampleCount(std::stop_token stop) const
@@ -110,13 +131,10 @@ std::uint64_t Channel::AvailableSampleCount(std::stop_token stop) const
 std::size_t Channel::ReadRawInto(SampleRange range, std::span<double> out, std::stop_token stop) const
 {
     const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop);
-    const auto& decoder = reader.Decoder();
-    if (!decoder.IsNumeric()) {
+    if (!reader.Decoder().IsNumeric()) {
         NotAvailable(*m_ch, "no numeric raw values (use ReadText or ReadBytes)");
     }
-    return ForEachRecord(
-        reader, range, out.size(), stop,
-        [&](const std::byte* record, std::uint64_t index, std::size_t i) { out[i] = decoder.Raw(record, index); });
+    return ReadNumbers(reader, range, out, false, stop);
 }
 
 std::size_t Channel::ReadRawInto(SampleRange range, std::span<std::int64_t> out, std::stop_token stop) const
@@ -133,6 +151,9 @@ std::size_t Channel::ReadPhysicalInto(SampleRange range, std::span<double> out, 
 {
     const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop);
     RequirePhysicalNumbers(reader);
+    if (reader.Decoder().IsNumeric()) {
+        return ReadNumbers(reader, range, out, true, stop);
+    }
     detail::ViewBuffer scratch;
     return ForEachRecord(reader, range, out.size(), stop,
                          [&](const std::byte* record, std::uint64_t index, std::size_t i) {
@@ -143,22 +164,24 @@ std::size_t Channel::ReadPhysicalInto(SampleRange range, std::span<double> out, 
 std::vector<double> Channel::ReadRaw(SampleRange range, std::stop_token stop) const
 {
     const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop);
-    const auto& decoder = reader.Decoder();
-    if (!decoder.IsNumeric()) {
+    if (!reader.Decoder().IsNumeric()) {
         NotAvailable(*m_ch, "no numeric raw values (use ReadText or ReadBytes)");
     }
     std::vector<double> values(reader.Group().ClipCount(range.first, range.count));
-    ForEachRecord(reader, range, values.size(), stop, [&](const std::byte* record, std::uint64_t index, std::size_t i) {
-        values[i] = decoder.Raw(record, index);
-    });
+    ReadNumbers(reader, range, values, false, stop);
     return values;
 }
 
 std::vector<double> Channel::ReadPhysical(SampleRange range, std::stop_token stop) const
 {
+    std::vector<double> values;
     const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop);
     RequirePhysicalNumbers(reader);
-    std::vector<double> values(reader.Group().ClipCount(range.first, range.count));
+    values.resize(reader.Group().ClipCount(range.first, range.count));
+    if (reader.Decoder().IsNumeric()) {
+        ReadNumbers(reader, range, values, true, stop);
+        return values;
+    }
     detail::ViewBuffer scratch;
     ForEachRecord(reader, range, values.size(), stop, [&](const std::byte* record, std::uint64_t index, std::size_t i) {
         values[i] = PhysicalOf(reader, record, index, scratch);

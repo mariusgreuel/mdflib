@@ -94,6 +94,34 @@ double Converter::ToDouble(double raw) const
     return nan;
 }
 
+void Converter::ToDoubleBulk(const double* raw, double* out, std::size_t count) const
+{
+    if (m_root == model::no_index) {
+        if (raw != out) {
+            std::copy(raw, raw + count, out);
+        }
+        return;
+    }
+    const auto& cc = m_file->conversions[m_root];
+    if (cc.type == ConversionType::Identity) {
+        if (raw != out) {
+            std::copy(raw, raw + count, out);
+        }
+        return;
+    }
+    if (cc.type == ConversionType::Linear && cc.values.size() >= 2) {
+        const double offset = cc.values[0];
+        const double factor = cc.values[1];
+        for (std::size_t i = 0; i < count; ++i) {
+            out[i] = offset + factor * raw[i];
+        }
+        return;
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        out[i] = ToDouble(raw[i]);
+    }
+}
+
 ConvertedValue Converter::Convert(double raw) const
 {
     if (m_root == model::no_index) {

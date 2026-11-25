@@ -130,9 +130,9 @@ valid while the `File` (or a `File` it was moved into) lives. Their constructors
 are returned as `std::vector` of handles, alongside count + index accessors that throw
 `errc::OutOfRange`.
 
-### Planned [planned]
-- `ChannelGroup::FindSampleRange(t_begin, t_end)` → `SampleRange` (binary search on the master
-  channel; if the master is not monotonic, a linear scan is used and a warning logged).
+### Time ranges [done]
+- `ChannelGroup::FindSampleRange(begin, end)` → `SampleRange` of master values in [begin, end):
+  binary search, or a linear scan (warning) if the probes show a non-monotonic master (D23).
 
 Writer API (implemented, `mdf/writer.hpp`): `Writer::Create(path, WriterOptions{version,
 compression, blockSize, programId, logger, stop})`, header setters, `AddChannelGroup()` →
@@ -170,7 +170,7 @@ little-endian. Channel values follow the channel's byte order.
 ### 5.4 Bit fields (`src/detail/data/bit_field.hpp`)
 `BitLayout{byteOffset, bitOffset 0..7, bitCount 1..64, byteOrder}` with `ReadBits`,
 `ReadSignedBits`, `SignExtend` and `WriteBits` (preserves neighbouring bits). See D7.
-Performance-specialised bulk decoders follow in milestone 9.
+Bulk decoding with fast paths for byte-aligned values is in `ChannelDecoder::RawBulk` (D23).
 
 ### 5.5 Other
 - `float16.hpp`: `HalfToDouble`, `DoubleToHalf` (round-to-nearest-even, Inf/NaN preserved).

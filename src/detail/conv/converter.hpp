@@ -40,6 +40,8 @@ public:
 
     /// Numeric result; NaN for text or undefined results.
     [[nodiscard]] double ToDouble(double raw) const;
+    /// ToDouble for `count` values (in and out may be the same array).
+    void ToDoubleBulk(const double* raw, double* out, std::size_t count) const;
     [[nodiscard]] ConvertedValue Convert(double raw) const;
     /// For string channels (text to value / text to text); otherwise the text
     /// is returned unchanged.

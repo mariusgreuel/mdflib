@@ -6,6 +6,7 @@
 #include "detail/util/float16.hpp"
 
 #include <bit>
+#include <cstring>
 #include <format>
 
 namespace mdf::detail {
@@ -126,6 +127,22 @@ ChannelDecoder::ChannelDecoder(const model::DataGroup& dg, const model::ChannelG
         }
         m_fieldOffset = m_layout.byteOffset;
         m_fieldSize = m_layout.ByteCount();
+        if (!m_vlsd && ch.bitOffset == 0) {
+            const unsigned bits = ch.bitCount;
+            switch (m_class) {
+            case ValueClass::Unsigned:
+                m_fast = bits == 8 ? Fast::U8 : bits == 16 ? Fast::U16 : bits == 32 ? Fast::U32 : bits == 64 ? Fast::U64 : Fast::None;
+                break;
+            case ValueClass::Signed:
+                m_fast = bits == 8 ? Fast::I8 : bits == 16 ? Fast::I16 : bits == 32 ? Fast::I32 : bits == 64 ? Fast::I64 : Fast::None;
+                break;
+            case ValueClass::Float:
+                m_fast = bits == 32 ? Fast::F32 : bits == 64 ? Fast::F64 : Fast::None;
+                break;
+            default:
+                break;
+            }
+        }
     } else {
         if (ch.bitOffset != 0 || ch.bitCount % 8U != 0) {
             Invalid(ch, "string/byte array values must be byte aligned");
@@ -180,6 +197,76 @@ double ChannelDecoder::Raw(const std::byte* record, std::uint64_t index) const n
         break;
     }
     return 0.0;
+}
+
+namespace {
+
+template <typename T>
+void LoadAll(const std::byte* p, std::size_t count, std::size_t stride, std::endian order, double* out) noexcept
+{
+    if (order == std::endian::native) {
+        for (std::size_t i = 0; i < count; ++i, p += stride) {
+            T v;
+            std::memcpy(&v, p, sizeof(T));
+            out[i] = static_cast<double>(v);
+        }
+    } else {
+        for (std::size_t i = 0; i < count; ++i, p += stride) {
+            out[i] = static_cast<double>(Load<T>(p, order));
+        }
+    }
+}
+
+} // namespace
+
+void ChannelDecoder::RawBulk(const std::byte* records, std::size_t count, std::size_t stride, std::uint64_t first,
+                             double* out) const noexcept
+{
+    const std::byte* p = records + m_layout.byteOffset;
+    const auto order = m_layout.byteOrder;
+    switch (m_fast) {
+    case Fast::U8:
+        LoadAll<std::uint8_t>(p, count, stride, order, out);
+        return;
+    case Fast::U16:
+        LoadAll<std::uint16_t>(p, count, stride, order, out);
+        return;
+    case Fast::U32:
+        LoadAll<std::uint32_t>(p, count, stride, order, out);
+        return;
+    case Fast::U64:
+        LoadAll<std::uint64_t>(p, count, stride, order, out);
+        return;
+    case Fast::I8:
+        LoadAll<std::int8_t>(p, count, stride, order, out);
+        return;
+    case Fast::I16:
+        LoadAll<std::int16_t>(p, count, stride, order, out);
+        return;
+    case Fast::I32:
+        LoadAll<std::int32_t>(p, count, stride, order, out);
+        return;
+    case Fast::I64:
+        LoadAll<std::int64_t>(p, count, stride, order, out);
+        return;
+    case Fast::F32:
+        LoadAll<float>(p, count, stride, order, out);
+        return;
+    case Fast::F64:
+        LoadAll<double>(p, count, stride, order, out);
+        return;
+    case Fast::None:
+        break;
+    }
+    if (m_class == ValueClass::Index) {
+        for (std::size_t i = 0; i < count; ++i) {
+            out[i] = static_cast<double>(first + i) * m_indexScale;
+        }
+        return;
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        out[i] = Raw(records + i * stride, first + i);
+    }
 }
 
 std::span<const std::byte> ChannelDecoder::FieldBytes(const std::byte* record) const noexcept

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <stop_token>
 #include <string_view>
 #include <vector>
 
@@ -38,6 +39,15 @@ public:
     [[nodiscard]] std::optional<mdf::Channel> Master() const noexcept;
     [[nodiscard]] std::optional<mdf::Channel> FindChannel(std::string_view name) const noexcept;
     [[nodiscard]] std::optional<SourceInfo> Source() const noexcept;
+
+    /// Samples whose master value (physical, e.g. seconds) lies in
+    /// [begin, end). For a non-decreasing master this is a binary search of
+    /// O(log n) record reads. If the probes reveal that the master is not
+    /// monotonic (or contains NaN), all samples are scanned and a warning is
+    /// logged; the result then spans from the first to the last sample in the
+    /// interval. An empty result has count 0 and first = the insertion point.
+    /// Throws errc::InvalidArgument if the group has no numeric master.
+    [[nodiscard]] SampleRange FindSampleRange(double begin, double end, std::stop_token stop = {}) const;
 
 private:
     friend struct detail::Access;

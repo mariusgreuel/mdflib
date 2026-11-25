@@ -69,12 +69,14 @@ struct SampleReaderImpl
             e.raw.resize(n);
             e.physical.resize(n);
             e.invalid.resize(n);
-            for (std::size_t i = 0; i < n; ++i) {
-                const std::byte* record = base + i * record_size;
-                const double raw = e.decoder.Raw(record, next + i);
-                e.raw[i] = raw;
-                e.physical[i] = e.converter.ToDouble(raw);
-                e.invalid[i] = e.decoder.IsInvalid(record) ? 1U : 0U;
+            e.decoder.RawBulk(base, n, record_size, next, e.raw.data());
+            e.converter.ToDoubleBulk(e.raw.data(), e.physical.data(), n);
+            if (e.decoder.HasInvalidation()) {
+                for (std::size_t i = 0; i < n; ++i) {
+                    e.invalid[i] = e.decoder.IsInvalid(base + i * record_size) ? 1U : 0U;
+                }
+            } else {
+                std::fill(e.invalid.begin(), e.invalid.end(), std::uint8_t{0});
             }
         }
         chunkFirst = next;
