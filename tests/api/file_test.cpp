@@ -276,7 +276,8 @@ TEST(FileApi, RejectsUnsupportedFiles)
 
     expect_code(std::vector<std::byte>(100, std::byte{'z'}), mdf::errc::NotAnMdfFile);
     expect_code({}, mdf::errc::NotAnMdfFile);
-    expect_code(Mdf4Builder(330).Bytes(), mdf::errc::UnsupportedVersion);
+    expect_code(Mdf4Builder(213).Bytes(), mdf::errc::UnsupportedVersion);
+    expect_code(Mdf4Builder(330).Bytes(), mdf::errc::InvalidLink); // MDF 4 blocks in an MDF 3 file
     expect_code(Mdf4Builder(500).Bytes(), mdf::errc::UnsupportedVersion);
 }
 

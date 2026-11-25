@@ -213,12 +213,19 @@ void BlockStream::Flush()
     if (m_buffer.empty()) {
         return;
     }
+    if (m_writer->IsMdf3()) {
+        FlushMdf3();
+        return;
+    }
     m_blocks.push_back(m_writer->WriteDataBlock(m_type, m_buffer, m_columns));
     m_buffer.clear();
 }
 
 std::uint64_t BlockStream::WriteLink()
 {
+    if (m_writer->IsMdf3()) {
+        return WriteLinkMdf3();
+    }
     Flush();
     if (m_blocks.empty()) {
         return 0;
@@ -278,7 +285,10 @@ std::size_t WriterGroup::AddChannel(const ChannelSpec& spec)
     if (spec.name.empty()) {
         Invalid("channel name must not be empty");
     }
-    if (spec.conversion) {
+    const bool mdf3 = m_writer->IsMdf3();
+    if (mdf3) {
+        ValidateMdf3Channel(spec);
+    } else if (spec.conversion) {
         ValidateConversion(*spec.conversion);
     }
 
@@ -389,6 +399,16 @@ std::size_t WriterGroup::AddChannel(const ChannelSpec& spec)
                           big_endian ? std::endian::big : std::endian::little};
     if (spec.hasInvalidationBit && !ch.isVirtual) {
         ch.invalidationBit = static_cast<std::int32_t>(m_invalidationBits++);
+    }
+    if (mdf3) {
+        if (ch.valueClass == ValueClass::Text) {
+            ch.encoding = TextEncoding::Latin1; // MDF 3 has a single string type
+            ch.spec.dataType = DataType::StringLatin1;
+        }
+        if (m_dataBytes > mdf3_max_record_size) {
+            m_dataBytes -= static_cast<std::uint32_t>(ch.fieldSize);
+            fail(std::format("MDF 3 records are limited to {} bytes", mdf3_max_record_size));
+        }
     }
     m_channels.push_back(std::move(ch));
     return m_channels.size() - 1U;
@@ -538,6 +558,9 @@ void WriterGroup::AppendRecord()
         ch.signalData->Append(entry);
         StoreBits(ch, offset);
     }
+    if (m_writer->IsMdf3() && m_records == std::numeric_limits<std::uint32_t>::max()) {
+        throw Error(errc::UnsupportedFeature, "MDF 3 channel groups are limited to 2^32 - 1 records");
+    }
     m_data->Append(m_record);
     ++m_records;
 }
@@ -563,6 +586,9 @@ void WriterGroup::AppendRecord(std::span<const double> values)
 
 std::uint64_t WriterGroup::Finalize(std::uint64_t next_dg)
 {
+    if (m_writer->IsMdf3()) {
+        return FinalizeMdf3(next_dg);
+    }
     auto& w = *m_writer;
     const std::uint64_t data_link = m_data ? m_data->WriteLink() : 0;
 
@@ -657,7 +683,13 @@ Version CheckOptions(const WriterOptions& options)
     }
     const std::uint16_t v = options.version->number;
     if (v >= 300 && v < 400) {
-        throw Error(errc::UnsupportedFeature, "writing MDF 3 files is not supported yet");
+        if (v != 330) {
+            Invalid(std::format("cannot write MDF version {}; MDF 3 output is version 3.30", v));
+        }
+        if (options.compression.algorithm != CompressionAlgorithm::None) {
+            Invalid("MDF 3 does not support compression");
+        }
+        return *options.version;
     }
     if (v < 400 || v > 430) {
         Invalid(std::format("cannot write MDF version {}", v));
@@ -674,6 +706,11 @@ WriterImpl::WriterImpl(const std::filesystem::path& path, const WriterOptions& o
     : m_options(options), m_version(CheckOptions(options)), m_diagnostics(options.logger), m_sink(path),
       m_startTimeNs(NowNs())
 {
+    if (IsMdf3()) {
+        WriteIdBlock3(false);
+        (void)WriteBlock3("HD", HeaderData3(0, 0, 0));
+        return;
+    }
     WriteIdBlock(false);
     const std::uint64_t links[hd_link_count] = {};
     (void)WriteBlock("HD", links, HeaderData(0, 0, 0));
@@ -854,6 +891,10 @@ void WriterImpl::Finalize()
         return;
     }
     CheckWritable();
+    if (IsMdf3()) {
+        FinalizeMdf3();
+        return;
+    }
     try {
         CheckCancelled();
 

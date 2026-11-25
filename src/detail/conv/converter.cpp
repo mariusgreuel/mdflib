@@ -182,8 +182,37 @@ ConvertedValue Converter::Eval(model::Index index, double raw, int depth) const
             const double k1 = key(hi);
             return val(lo) + (val(hi) - val(lo)) * (raw - k0) / (k1 - k0);
         }
+        if (cc.stepTable) {
+            return val(lo); // MDF 3: next lower key
+        }
         // Nearest key; on a tie the lower one.
         return (raw - key(lo)) > (key(hi) - raw) ? val(hi) : val(lo);
+    }
+
+    case ConversionType::Polynomial: {
+        if (v.size() < 6) {
+            return std::monostate{};
+        }
+        // P6 is only applied to values above P6/2 - 1 (two's complement correction).
+        const double p6 = v[5] != 0.0 && raw > v[5] / 2.0 - 1.0 ? v[5] : 0.0;
+        const double x = raw - v[4] - p6;
+        return (v[1] - v[3] * x) / (v[2] * x - v[0]);
+    }
+
+    case ConversionType::Exponential:
+    case ConversionType::Logarithmic: {
+        if (v.size() < 7) {
+            return std::monostate{};
+        }
+        const auto f = [&](double a) { return cc.type == ConversionType::Exponential ? std::log(a) : std::exp(a); };
+        const double x = raw - v[6];
+        if (v[3] == 0.0) {
+            return f((x * v[5] - v[2]) / v[0]) / v[1];
+        }
+        if (v[0] == 0.0) {
+            return f((v[2] / x - v[5]) / v[3]) / v[4];
+        }
+        return nan; // only defined for P4 = 0 or P1 = 0
     }
 
     case ConversionType::ValueRangeToValue: {

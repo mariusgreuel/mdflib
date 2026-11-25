@@ -148,6 +148,10 @@ Then run the full test matrix and update D9 in [decisions.md](decisions.md).
 
 ## Tools
 
+`mdfgen [--records N] [--compression none|deflate|zstd|lz4] [--no-transpose] [--block-size BYTES] [--text] [--mdf3] <file>`
+writes a synthetic file (time, counter, sine, optional text) for benchmarks and interoperability
+checks.
+
 `mdfdump [--verbose] [--buffered] [--values N] [--scan] <file>` (built with
 `MDF_BUILD_EXAMPLES`, output in `build/<preset>/bin`):
 - Without options, it prints version, header, history and the DG/CG/CN structure.
@@ -165,6 +169,8 @@ Use it to check parser or decoder changes against real files manually.
   designated-initializer field structs, plus `Block()` for arbitrary or broken blocks,
   `SetLink()` / `Chain()` for linking, and `Raw()` for byte-level corruption. It validates
   nothing, by design.
+- `tests/support/mdf3_builder.hpp`: `Mdf3Builder` does the same for MDF 3 (`Header`, `Dg`, `Cg`,
+  `Cn`, `Cc`, `Ce`, `Tx`, `Raw`, `SetNext`/`SetU32`), in either byte order.
 - `tests/support/recording_logger.hpp`: `RecordingLogger` with `Count(text, min_severity)`.
 - GCC note: give struct members used with designated initializers a default member
   initializer (`{}`), otherwise `-Wmissing-field-initializers` fires.

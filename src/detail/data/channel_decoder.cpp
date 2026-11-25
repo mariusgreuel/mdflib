@@ -38,6 +38,7 @@ ChannelDecoder::ChannelDecoder(const model::DataGroup& dg, const model::ChannelG
     case ChannelType::VirtualData:
         m_class = ValueClass::Index;
         m_hasInvalidationBit = false;
+        m_indexScale = ch.samplingRate > 0.0 ? ch.samplingRate : 1.0;
         return;
     case ChannelType::MaximumLength:
         Unsupported(ch, "maximum length data (MLSD) channels are");
@@ -173,7 +174,7 @@ double ChannelDecoder::Raw(const std::byte* record, std::uint64_t index) const n
         return HalfToDouble(static_cast<std::uint16_t>(bits));
     }
     case ValueClass::Index:
-        return static_cast<double>(index);
+        return static_cast<double>(index) * m_indexScale;
     case ValueClass::Text:
     case ValueClass::Bytes:
         break;

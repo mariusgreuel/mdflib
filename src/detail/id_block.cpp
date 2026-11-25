@@ -43,6 +43,16 @@ IdBlock ParseIdBlock(std::span<const std::byte> data)
     r.Skip(28);
     id.unfinalizedFlags = r.U16();
     id.customUnfinalizedFlags = r.U16();
+
+    // MDF 3 files with big-endian default byte order store the ID block's
+    // integers in big-endian order too.
+    const auto plausible = [](std::uint16_t v) { return v >= 200 && v < 1000; };
+    if (id.byteOrder != 0 && !plausible(id.version) && plausible(ByteSwap(id.version))) {
+        for (auto* field : {&id.byteOrder, &id.floatFormat, &id.version, &id.codePage, &id.unfinalizedFlags,
+                            &id.customUnfinalizedFlags}) {
+            *field = ByteSwap(*field);
+        }
+    }
     return id;
 }
 

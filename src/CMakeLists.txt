@@ -31,6 +31,8 @@ add_library(mdflib_obj OBJECT
     detail/data/group_reader.cpp
     detail/file_impl.cpp
     detail/id_block.cpp
+    detail/mdf3/parser.cpp
+    detail/mdf3/writer.cpp
     detail/io/buffered_file.cpp
     detail/io/file_sink.cpp
     detail/io/file_source.cpp

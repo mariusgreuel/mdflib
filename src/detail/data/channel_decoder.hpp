@@ -37,6 +37,8 @@ public:
     /// Value stored in signal data (SD); the record holds its offset.
     [[nodiscard]] bool IsVlsd() const noexcept { return m_vlsd; }
     [[nodiscard]] TextEncoding Encoding() const noexcept { return m_encoding; }
+    /// Virtual channels: raw value = sample index * IndexScale().
+    [[nodiscard]] double IndexScale() const noexcept { return m_indexScale; }
 
     /// Numeric raw value. Precondition: IsNumeric().
     [[nodiscard]] double Raw(const std::byte* record, std::uint64_t index) const noexcept;
@@ -58,7 +60,8 @@ private:
     bool m_allInvalid = false;
     bool m_hasInvalidationBit = false;
     std::uint32_t m_bitCount = 0;
-    BitLayout m_layout;            ///< relative to the record start (record ID included)
+    double m_indexScale = 1.0;     ///< virtual channels: raw = index * scale
+    BitLayout m_layout;           ///< relative to the record start (record ID included)
     std::size_t m_fieldOffset = 0; ///< byte offset of FieldBytes in the record
     std::size_t m_fieldSize = 0;
     std::size_t m_invalidByte = 0; ///< byte holding the invalidation bit

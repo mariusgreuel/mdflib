@@ -1,11 +1,12 @@
-// mdfgen - writes a synthetic MDF 4 file with mdf::Writer (benchmarks,
+// mdfgen - writes a synthetic MDF 4 (or MDF 3.30) file with mdf::Writer (benchmarks,
 // interoperability checks).
 //
 // Usage: mdfgen [--records N] [--compression none|deflate|zstd|lz4] [--no-transpose]
-//               [--block-size BYTES] [--text] <file>
+//               [--block-size BYTES] [--text] [--mdf3] <file>
 //
 // Channel group "synthetic": time (float64 master, 1 ms raster), counter
-// (uint32), sine (int16 with linear conversion), optional VLSD text.
+// (uint32), sine (int16 with linear conversion), optional text (VLSD; with
+// --mdf3 a fixed-length 16-byte string).
 
 #include <mdf/mdf.hpp>
 
@@ -23,7 +24,7 @@ namespace {
 int Usage()
 {
     std::cerr << "usage: mdfgen [--records N] [--compression none|deflate|zstd|lz4] [--no-transpose]\n"
-                 "              [--block-size BYTES] [--text] <file>\n";
+                 "              [--block-size BYTES] [--text] [--mdf3] <file>\n";
     return 2;
 }
 
@@ -57,6 +58,8 @@ int main(int argc, char** argv)
             }
         } else if (arg == "--no-transpose") {
             options.compression.transpose = false;
+        } else if (arg == "--mdf3") {
+            options.version = mdf::Version{330};
         } else if (arg == "--text") {
             text = true;
         } else if (arg.starts_with("-") || !path.empty()) {
@@ -82,7 +85,7 @@ int main(int argc, char** argv)
         auto sine_spec = mdf::ChannelSpec::Numeric("sine", mdf::DataType::SignedLe, 16);
         sine_spec.conversion = mdf::ConversionSpec::Linear(0.0, 1.0 / 32767.0);
         const auto sine = group.AddChannel(sine_spec);
-        const auto label = text ? group.AddChannel(mdf::ChannelSpec::Text("label")) : 0;
+        const auto label = text ? group.AddChannel(mdf::ChannelSpec::Text("label", options.version ? 16U : 0U)) : 0;
 
         for (std::uint64_t i = 0; i < records; ++i) {
             const double t = static_cast<double>(i) * 1e-3;

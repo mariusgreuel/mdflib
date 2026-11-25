@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <numbers>
@@ -72,6 +73,74 @@ TEST(SampleFiles, SinCos410)
         streamed.insert(streamed.end(), reader.Physical(0).begin(), reader.Physical(0).end());
     }
     EXPECT_EQ(streamed, file.FindChannel("Sin_1ms")->ReadPhysical());
+}
+
+TEST(SampleFiles, SinCos330)
+{
+    RecordingLogger log;
+    const auto file = mdf::File::Open(DataFile("compare_sincos_330_expected.dat"), {.logger = &log});
+    EXPECT_EQ(log.CountAtLeast(mdf::Severity::Warning), 0U);
+    EXPECT_EQ(file.Version().number, 330);
+    ASSERT_EQ(file.DataGroupCount(), 2U);
+    EXPECT_EQ(file.Header().Comment(), "MDF Test");
+    // Same start as the MDF 4.10 twin: 2000-06-01 17:00 UTC, UTC offset -6 h.
+    EXPECT_EQ(file.Header().StartTime().time_since_epoch(), std::chrono::seconds(959'878'800));
+    EXPECT_EQ(file.Header().TimezoneOffset(), std::chrono::minutes(-360));
+
+    const auto t1 = file.FindChannel("Time_1ms")->ReadPhysical();
+    ASSERT_EQ(t1.size(), 1000U);
+    for (std::size_t i = 0; i < t1.size(); ++i) {
+        EXPECT_NEAR(t1[i], static_cast<double>(i) * 1e-3, 1e-9);
+    }
+    EXPECT_EQ(file.FindChannel("Time_10ms")->ReadPhysical().size(), 100U);
+    ExpectQuantized(file, "Time_1ms", "Sin_1ms", std::sin, 1.0 / 16, 8);
+    ExpectQuantized(file, "Time_1ms", "Cos_1ms", std::cos, 1.0 / 128, 8);
+    ExpectQuantized(file, "Time_10ms", "Sin_10ms", std::sin, 1.0 / 1024, 16);
+    ExpectQuantized(file, "Time_10ms", "Cos_10ms", std::cos, 1.0 / 65536, 32);
+
+    // Identical values to the MDF 4.10 file written by the same tool.
+    const auto mdf4 = mdf::File::Open(DataFile("compare_sincos_410_expected.mf4"));
+    for (const auto* name : {"Sin_1ms", "Cos_1ms", "Sin_10ms", "Cos_10ms"}) {
+        EXPECT_EQ(file.FindChannel(name)->ReadPhysical(), mdf4.FindChannel(name)->ReadPhysical()) << name;
+    }
+}
+
+class SampleFilesMdf3 : public testing::TestWithParam<const char*>
+{};
+
+TEST_P(SampleFilesMdf3, MatchesMdf400)
+{
+    RecordingLogger log;
+    const auto file = mdf::File::Open(DataFile(GetParam()), {.logger = &log});
+    EXPECT_EQ(log.CountAtLeast(mdf::Severity::Warning), 0U);
+    EXPECT_EQ(file.Header().Author(), "UnitTest:Author");
+    EXPECT_EQ(file.Header().Department(), "UnitTest:Organization");
+    EXPECT_EQ(file.Header().Comment(), "UnitTest:Comment");
+
+    const auto mdf4 = mdf::File::Open(DataFile("compare_mdf_400_expected.mf4"));
+    const auto group = file.DataGroup(0).ChannelGroup(0);
+    const auto group4 = mdf4.DataGroup(0).ChannelGroup(0);
+    ASSERT_EQ(group.SampleCount(), 32U);
+    ASSERT_EQ(group.ChannelCount(), group4.ChannelCount());
+    for (std::size_t i = 0; i < group.ChannelCount(); ++i) {
+        const auto ch = group.Channel(i);
+        const auto ch4 = group4.Channel(i);
+        EXPECT_EQ(ch.Name(), ch4.Name());
+        EXPECT_EQ(ch.Unit(), ch4.Unit()) << ch.Name();
+        EXPECT_EQ(ch.DataType(), ch4.DataType()) << ch.Name();
+        EXPECT_EQ(ch.ReadText(), ch4.ReadText()) << ch.Name();
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(, SampleFilesMdf3,
+                         testing::Values("compare_mdf_310_expected.dat", "compare_mdf_330_expected.dat"));
+
+TEST(SampleFiles, Mdf310StartTimeFromStrings)
+{
+    // MDF 3.10 has no time stamp; the date/time strings hold local time.
+    const auto file = mdf::File::Open(DataFile("compare_mdf_310_expected.dat"));
+    EXPECT_TRUE(file.Header().IsLocalTime());
+    EXPECT_EQ(file.Header().StartTime().time_since_epoch(), std::chrono::seconds(959'860'800)); // 2000-06-01 12:00
 }
 
 TEST(SampleFiles, Mdf400)

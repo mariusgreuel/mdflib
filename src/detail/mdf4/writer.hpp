@@ -1,7 +1,9 @@
 #pragma once
 
-// MDF 4 writer: streams record data in DT/DZ blocks while records are
-// appended, writes all metadata in Finalize().
+// Writer: streams record data while records are appended and writes all
+// metadata in Finalize(). The record building is version-neutral; MDF 4
+// output (DT/DZ/DL/HL blocks) is in this file's .cpp, MDF 3 output in
+// detail/mdf3/writer.cpp.
 
 #include <mdf/writer.hpp>
 
@@ -24,6 +26,12 @@ namespace mdf::detail {
 
 class WriterImpl;
 
+inline constexpr std::uint32_t mdf3_max_record_size = 65535;
+
+/// MDF 3 restrictions on channel specifications (detail/mdf3/writer.cpp);
+/// throws errc::InvalidArgument.
+void ValidateMdf3Channel(const ChannelSpec& spec);
+
 /// A data block written to the file and its uncompressed size.
 struct WrittenBlock
 {
@@ -33,26 +41,38 @@ struct WrittenBlock
 };
 
 /// Buffers bytes and writes them as data blocks of at most blockSize bytes.
+///
+/// MDF 3 has no data block lists: each data group's records must be one
+/// contiguous region. The first stream that flushes writes directly into the
+/// file; other streams spool to a temporary file that is copied into the
+/// output by WriteLink() during Finalize().
 class BlockStream
 {
 public:
     BlockStream(WriterImpl& writer, const char* type, std::size_t transpose_columns);
 
-    /// Appends `data`; with `atomic` the bytes are never split across blocks.
+    /// Appends `data`; the bytes are never split across blocks.
     void Append(std::span<const std::byte> data);
     void Flush();
     [[nodiscard]] std::uint64_t TotalSize() const noexcept { return m_total; }
     /// Writes the data list (DL, preceded by HL if compressed) if needed and
-    /// returns the link to store in the parent block (0 if no data).
+    /// returns the link to store in the parent block (0 if no data). MDF 3:
+    /// returns the offset of the contiguous data.
     [[nodiscard]] std::uint64_t WriteLink();
 
 private:
+    void FlushMdf3();
+    [[nodiscard]] std::uint64_t WriteLinkMdf3();
+
     WriterImpl* m_writer;
     const char* m_type;
     std::size_t m_columns;
     std::vector<std::byte> m_buffer;
     std::vector<WrittenBlock> m_blocks;
     std::uint64_t m_total = 0;
+    // MDF 3 only
+    std::uint64_t m_directOffset = 0; ///< file offset if this stream writes directly into the file
+    std::unique_ptr<SpoolFile> m_spool;
 };
 
 struct WriterChannel
@@ -90,6 +110,9 @@ public:
 
     /// Writes remaining data and the group's metadata; returns the DG offset.
     [[nodiscard]] std::uint64_t Finalize(std::uint64_t next_dg);
+    [[nodiscard]] std::uint64_t FinalizeMdf3(std::uint64_t next_dg);
+    /// MDF 3: writes buffered records if this group streams directly into the file.
+    void FlushDirect();
 
 private:
     WriterChannel& Channel(std::size_t index);
@@ -113,6 +136,7 @@ public:
     WriterImpl(const std::filesystem::path& path, const WriterOptions& options);
 
     [[nodiscard]] Version FileVersion() const noexcept { return m_version; }
+    [[nodiscard]] bool IsMdf3() const noexcept { return m_version.MajorNumber() == 3; }
     [[nodiscard]] const WriterOptions& Options() const noexcept { return m_options; }
     [[nodiscard]] const Diagnostics& Diag() const noexcept { return m_diagnostics; }
     [[nodiscard]] bool IsFinalized() const noexcept { return m_finalized; }
@@ -140,10 +164,34 @@ public:
     std::uint64_t WriteXml(std::string_view xml);
     [[nodiscard]] std::uint8_t ListZipType(bool transposed) const noexcept;
 
+    // --- MDF 3 output (detail/mdf3/writer.cpp) ---
+    /// Writes an MDF 3 block (CHAR[2] type, UINT16 size, `data`); returns its offset.
+    std::uint32_t WriteBlock3(std::string_view type, std::span<const std::byte> data);
+    /// TX block (Windows-1252); 0 for empty text.
+    std::uint32_t WriteText3(std::string_view text);
+    /// Appends record bytes; throws if the file would exceed the 4 GiB limit.
+    void WriteRaw3(std::span<const std::byte> data);
+    /// True if `stream` may write directly into the file (claims it if free).
+    bool ClaimDirect(const BlockStream* stream) noexcept;
+    [[nodiscard]] bool IsDirect(const BlockStream* stream) const noexcept { return m_direct == stream; }
+    [[nodiscard]] std::unique_ptr<SpoolFile> CreateSpool();
+    [[nodiscard]] FileSink& Sink() noexcept { return m_sink; }
+
 private:
     void WriteIdBlock(bool finalized);
     [[nodiscard]] std::vector<std::byte> HeaderData(std::uint64_t dg_first, std::uint64_t fh_first,
                                                     std::uint64_t comment) const;
+    void WriteIdBlock3(bool finalized);
+    [[nodiscard]] std::vector<std::byte> HeaderData3(std::uint32_t dg_first, std::uint32_t comment,
+                                                     std::size_t dg_count) const;
+    void FinalizeMdf3();
+
+public:
+    /// Throws (and marks the writer failed) if an MDF 3 file would end beyond 4 GiB.
+    void CheckFileSize3(std::uint64_t end);
+    void MarkFailed() noexcept { m_failed = true; }
+
+private:
 
     WriterOptions m_options;
     Version m_version;
@@ -157,6 +205,8 @@ private:
     std::vector<std::pair<std::string, std::string>> m_properties;
     bool m_finalized = false;
     bool m_failed = false;
+    const BlockStream* m_direct = nullptr; ///< MDF 3: the stream writing directly into the file
+    unsigned m_spoolCount = 0;
 };
 
 } // namespace mdf::detail

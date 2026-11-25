@@ -112,6 +112,12 @@ std::string_view ToString(ConversionType value) noexcept
         return "text_to_text";
     case ConversionType::BitfieldText:
         return "bitfield_text";
+    case ConversionType::Polynomial:
+        return "polynomial";
+    case ConversionType::Exponential:
+        return "exponential";
+    case ConversionType::Logarithmic:
+        return "logarithmic";
     }
     return "unknown";
 }

@@ -55,6 +55,10 @@ public:
                                          BlockCache* cache, const Diagnostics& diagnostics,
                                          const std::stop_token& stop);
 
+    /// A contiguous file region without block structure (MDF 3 data block).
+    /// The caller ensures that the region lies within the file.
+    [[nodiscard]] static DataStream OpenRaw(const FileSource& source, std::uint64_t offset, std::uint64_t size);
+
     [[nodiscard]] std::uint64_t Size() const noexcept { return m_size; }
     [[nodiscard]] std::span<const Fragment> Fragments() const noexcept { return m_fragments; }
     [[nodiscard]] bool IsCompressed() const noexcept { return m_compressed; }

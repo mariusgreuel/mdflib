@@ -17,7 +17,8 @@ enum class TextEncoding
     Utf8,
     Utf16Le,
     Utf16Be,
-    Bom, ///< determined by a leading byte order mark; UTF-8 if none
+    Bom,         ///< determined by a leading byte order mark; UTF-8 if none
+    Windows1252, ///< code page 1252 (Latin-1 superset; usual for MDF 3 texts)
 };
 
 /// Decodes a (possibly NUL-terminated or NUL-padded) string to UTF-8. The

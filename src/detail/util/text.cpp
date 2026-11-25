@@ -8,6 +8,33 @@ namespace {
 
 constexpr std::uint32_t replacement_character = 0xFFFD;
 
+/// Code points of bytes 0x80..0x9F in code page 1252. The five undefined
+/// bytes map to the C1 control of the same value, as Windows does.
+constexpr std::uint16_t cp1252_high[32] = {
+    0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
+    0x2039, 0x0152, 0x008D, 0x017D, 0x008F, 0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022,
+    0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
+};
+
+std::uint32_t FromCp1252(std::uint8_t c) noexcept
+{
+    return c >= 0x80U && c < 0xA0U ? cp1252_high[c - 0x80U] : c;
+}
+
+/// Byte for a code point in code page 1252, or '?' if not representable.
+std::uint8_t ToCp1252(std::uint32_t cp) noexcept
+{
+    if (cp < 0x80U || (cp >= 0xA0U && cp <= 0xFFU)) {
+        return static_cast<std::uint8_t>(cp);
+    }
+    for (std::uint8_t i = 0; i < 32U; ++i) {
+        if (cp1252_high[i] == cp) {
+            return static_cast<std::uint8_t>(0x80U + i);
+        }
+    }
+    return '?';
+}
+
 std::uint8_t ByteAt(std::span<const std::byte> data, std::size_t i) noexcept
 {
     return static_cast<std::uint8_t>(data[i]);
@@ -47,7 +74,7 @@ std::string DecodeUtf16(std::span<const std::byte> data, bool big_endian)
     return out;
 }
 
-std::string DecodeSingleByte(std::span<const std::byte> data, bool latin1)
+std::string DecodeSingleByte(std::span<const std::byte> data, TextEncoding encoding)
 {
     std::string out;
     out.reserve(data.size());
@@ -56,8 +83,10 @@ std::string DecodeSingleByte(std::span<const std::byte> data, bool latin1)
         if (c == 0) {
             break;
         }
-        if (latin1) {
+        if (encoding == TextEncoding::Latin1) {
             AppendUtf8(out, c);
+        } else if (encoding == TextEncoding::Windows1252) {
+            AppendUtf8(out, FromCp1252(c));
         } else {
             out.push_back(static_cast<char>(c));
         }
@@ -116,9 +145,10 @@ std::string DecodeText(std::span<const std::byte> data, TextEncoding encoding)
 
     switch (encoding) {
     case TextEncoding::Latin1:
-        return DecodeSingleByte(data, true);
+    case TextEncoding::Windows1252:
+        return DecodeSingleByte(data, encoding);
     case TextEncoding::Utf8:
-        return DecodeSingleByte(has_prefix({0xEF, 0xBB, 0xBF}) ? data.subspan(3) : data, false);
+        return DecodeSingleByte(has_prefix({0xEF, 0xBB, 0xBF}) ? data.subspan(3) : data, encoding);
     case TextEncoding::Utf16Le:
         return DecodeUtf16(has_prefix({0xFF, 0xFE}) ? data.subspan(2) : data, false);
     case TextEncoding::Utf16Be:
@@ -203,6 +233,9 @@ std::vector<std::byte> EncodeText(std::string_view utf8, TextEncoding encoding)
         case TextEncoding::Latin1:
             out.push_back(static_cast<std::byte>(cp <= 0xFFU ? cp : '?'));
             break;
+        case TextEncoding::Windows1252:
+            out.push_back(static_cast<std::byte>(ToCp1252(cp)));
+            break;
         case TextEncoding::Utf8: {
             std::string s;
             AppendUtf8(s, cp);
@@ -238,6 +271,7 @@ std::size_t TruncatedLength(std::span<const std::byte> encoded, std::size_t max_
     std::size_t n = max_bytes;
     switch (encoding) {
     case TextEncoding::Latin1:
+    case TextEncoding::Windows1252:
         return n;
     case TextEncoding::Utf8:
     case TextEncoding::Bom:

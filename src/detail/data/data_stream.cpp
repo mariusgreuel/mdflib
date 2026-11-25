@@ -199,6 +199,17 @@ DataStream DataStream::Open(const FileSource& source, std::uint64_t link, std::s
     return stream;
 }
 
+DataStream DataStream::OpenRaw(const FileSource& source, std::uint64_t offset, std::uint64_t size)
+{
+    DataStream stream;
+    stream.m_source = &source;
+    if (size != 0) {
+        stream.m_fragments.push_back({offset, size, 0});
+        stream.m_size = size;
+    }
+    return stream;
+}
+
 std::shared_ptr<const std::vector<std::byte>> DataStream::Decompressed(const Fragment& f) const
 {
     const auto load = [&] {

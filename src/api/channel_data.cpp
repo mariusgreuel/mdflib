@@ -79,7 +79,8 @@ std::size_t ReadRawIntegers(const ChannelReader& reader, SampleRange range, std:
 {
     const auto& decoder = reader.Decoder();
     const auto cls = decoder.Class();
-    if (cls != ValueClass::Unsigned && cls != ValueClass::Signed && cls != ValueClass::Index) {
+    if ((cls != ValueClass::Unsigned && cls != ValueClass::Signed && cls != ValueClass::Index) ||
+        (cls == ValueClass::Index && decoder.IndexScale() != 1.0)) {
         NotAvailable(reader.Model(), "exact integer raw values require an integer or virtual channel");
     }
     return ForEachRecord(reader, range, out.size(), stop,

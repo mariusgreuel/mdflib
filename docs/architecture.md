@@ -11,12 +11,12 @@ Rationale for the choices is in [decisions.md](decisions.md).
 |   File, DataGroup, ChannelGroup, Channel, Conversion,           |
 |   SourceInfo, Header, HistoryEntry, SampleReader,               |
 |   Error, Logger                                          [done] |
-|   Writer                                              [planned] |
+|   Writer, ChannelGroupWriter (MDF 4.x and 3.30)          [done] |
 +-----------------------------------------------------------------+
 | Version-neutral model (mdf::detail::model)               [done] |
 +--------------------------+--------------------------------------+
-| MDF3 parser/writer       | MDF4 parser: metadata          [done] |
-| (detail::mdf3) [planned] | MDF4 writer                 [planned] |
+| MDF3 parser, MDF3 output | MDF4 parser: metadata         [done] |
+| (detail::mdf3)    [done] | Writer core + MDF4 output     [done] |
 +--------------------------+--------------------------------------+
 | Data pipeline (detail::data): DT/DL/SD, VLSD, HL/DZ,    [done] |
 |   record decoding, LRU block cache; unsorted index    [planned] |
@@ -47,7 +47,8 @@ src/detail/               internals, namespace mdf::detail
   data/                   bit fields, DataStream, BlockCache, ChannelDecoder, GroupReader, ChannelReader
   conv/                   Converter (CC evaluation), Formula
   model/                  version-neutral model (model.hpp)
-  mdf4/                   block reader, metadata parser
+  mdf3/                   MDF 3 parser, MDF 3 output of the writer
+  mdf4/                   block reader, metadata parser, writer (core + MDF 4 output)
   id_block.*              64-byte ID block (MDF 3 and 4)
   file_impl.*             FileImpl + open_file(): version dispatch
   access.hpp              constructs public handles (private constructors)
@@ -57,9 +58,10 @@ tests/
   api/                    tests of the public API (link mdflib::mdflib)
   integration/            tests with the reference files in tests/data (part of mdf_api_tests)
   data/                   reference MDF files written by other tools (README.md)
-  support/                test helpers: TempFile, RecordingLogger, Mdf4Builder
+  support/                test helpers: TempFile, RecordingLogger, Mdf4Builder, Mdf3Builder
   package/                consumer project for find_package(mdflib)
 examples/mdfdump/         prints the structure and metadata of a file
+examples/mdfgen/          writes synthetic files (MDF 4 or 3.30)
 docs/                     this documentation
 .github/workflows/ci.yml  CI matrix
 ```
@@ -131,10 +133,12 @@ are returned as `std::vector` of handles, alongside count + index accessors that
 ### Planned [planned]
 - `ChannelGroup::FindSampleRange(t_begin, t_end)` → `SampleRange` (binary search on the master
   channel; if the master is not monotonic, a linear scan is used and a warning logged).
-- `mdf::Writer::Create(path, WriterOptions{version, compression{algorithm, transpose, level},
-  logger})`, builders for data groups, channel groups and channels, `WriteSamples(...)` and
-  `AppendRecord(...)`, and an explicit `Finalize()`. The destructor finalizes too, but never
-  throws; a failure there is only logged.
+
+Writer API (implemented, `mdf/writer.hpp`): `Writer::Create(path, WriterOptions{version,
+compression, blockSize, programId, logger, stop})`, header setters, `AddChannelGroup()` →
+`ChannelGroupWriter` with `AddChannel(ChannelSpec)`, `Set*` per channel, `AppendRecord()`, and
+`Finalize()`. The destructor finalizes, but never throws. `Version{330}` writes MDF 3.30.
+
 ## 5. Foundation (implemented)
 
 ### 5.1 FileSource (`src/detail/io/`)
@@ -179,8 +183,8 @@ Performance-specialised bulk decoders follow in milestone 9.
 ## 6. MDF4 metadata parsing (implemented)
 
 - **Opening** (`detail/file_impl.cpp`): open the FileSource, parse the ID block, then dispatch
-  on `id_ver`. 400–499 go to the MDF4 parser; above 430 a warning is logged. 300–399 are
-  rejected as `UnsupportedVersion` until milestone 7; anything else is `UnsupportedVersion`.
+  on `id_ver`. 400–499 go to the MDF4 parser (above 430 a warning is logged), 300–399 to the
+  MDF3 parser (section 6a); anything else is `UnsupportedVersion`.
   An unfinalized file (`UnFinMF `) is opened with a warning and its flags are exposed.
 - **Blocks** (`detail/mdf4/block.*`): `Block::Read` checks that the header fits in the file,
   starts with `##`, has `length ≥ 24 + 8·link_count`, and ends within the file. It returns the
@@ -198,6 +202,21 @@ Performance-specialised bulk decoders follow in milestone 9.
   - Unsupported features are reported once at `info` level.
 - **Master selection**: master or virtual master; sync type time is preferred.
 - **Cancellation**: checked for every block in every chain.
+
+## 6a. MDF3 parsing (implemented)
+
+`detail/mdf3/parser.cpp`, mapping rules in decision D21.
+- **Blocks:** CHAR[2] type + UINT16 size, 32-bit links. Fields use the ID block's default byte
+  order (`ByteReader` takes a `std::endian`). The size must reach the spec minimum. Fields added
+  in later versions (HD time stamp 3.20, CG SR link 3.30, CN long name / display name /
+  additional byte offset) are read only if the block is long enough. CC blocks are read by
+  parameter count.
+- **Chains:** HD → DG → CG → CN with cycle detection. CC and CE are deduplicated by offset. TX
+  texts and fixed CHAR fields are decoded from the code page.
+- **Data:** `DataGroup::rawData`. `GroupReader` opens the region with `OpenRawData`: the sum of
+  record size × count over the channel groups, clipped to the file. The record size includes the
+  trailing record ID (`DataGroup::RecordSize`).
+- Same error policy as MDF4 (D12).
 
 ## 7. Data access (implemented)
 
@@ -221,7 +240,7 @@ Channel::Read* / SampleReader
 - **Chunking:** `RecordsPerChunk` keeps chunks of `Channel::Read*` around 4 MiB of records.
   `SampleReader` uses its own chunk size (default 65,536 records).
 - **Value classes:** Unsigned, Signed, Float (16/32/64 bit), Index (virtual channels: raw value
-  = sample index), Text (Latin-1, UTF-8, UTF-16 LE/BE, BOM → UTF-8 via `util/text.*`), Bytes.
+  = sample index, times the sampling rate of an MDF 3 virtual time channel), Text (Latin-1, UTF-8, UTF-16 LE/BE, BOM → UTF-8 via `util/text.*`), Bytes.
   A VLSD channel holds a little-endian offset into the signal data.
 - **Conversion range semantics** follow the channel: `[min, max]` for integers, `[min, max)` for
   floats. Nested scale conversions are limited to depth 16, which also stops cycles.
@@ -230,15 +249,21 @@ Channel::Read* / SampleReader
 
 ## 8. Planned internals
 
-1. **MDF3 block parsing.** Fixed-layout blocks with 32-bit links, mapped into the same model.
-2. **Text/metadata.** MDF4 is done. MDF3 TX still needs converting from Latin-1/code page to UTF-8.
-3. **Unsorted files.** A one-time, cancellable scan builds a sparse index per record ID (block
+1. **Unsorted files.** A one-time, cancellable scan builds a sparse index per record ID (block
    and offset every N records). Sample ranges can then be read without building a sorted copy.
-4. **MDF3 conversions:** linear, polynomial, exponential, logarithmic, rational, formula (reuses
-   `Formula`), table with and without interpolation, text table, text range, date/time.
-5. **Writer.** Builds the model first, then serialises it for the target version. Data goes in
-   DT blocks, or in DL+DZ/HL blocks when compression is on (block size configurable, default
-   4 MiB; transposition for fixed-length records). Links are patched once the data is written.
-6. **Threading.** A `File` can be read from several threads at once: the model is immutable
+2. **Threading.** A `File` can be read from several threads at once: the model is immutable
    after opening, every read creates its own decoder state, and the block cache is locked.
    A `Writer` is single-threaded.
+
+## 9. Writer (implemented)
+
+`detail/mdf4/writer.*` (decisions D20, D21):
+- `WriterImpl` owns the `FileSink`, the header data and the groups. `WriterGroup` lays out the
+  record, holds the current values and builds each record. `BlockStream` buffers records or
+  signal data up to `blockSize`.
+- **MDF 4 output:** DT/SD blocks (DZ if compressed and smaller), DL lists and an HL block for
+  compressed lists. Metadata is written by `Finalize()`, then the HD and ID blocks are patched.
+- **MDF 3 output** (`detail/mdf3/writer.cpp`): the same record building. Data is one contiguous
+  region per data group: the first stream to flush writes into the file, the others spool to
+  `SpoolFile`s that `Finalize()` copies in. Metadata is MDF 3 blocks without alignment, and the
+  file is limited to 4 GiB.

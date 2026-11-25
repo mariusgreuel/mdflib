@@ -4,6 +4,7 @@
 
 #include "detail/diagnostics.hpp"
 #include "detail/id_block.hpp"
+#include "detail/mdf3/parser.hpp"
 #include "detail/mdf4/parser.hpp"
 #include "detail/util/narrow.hpp"
 
@@ -28,7 +29,7 @@ std::unique_ptr<FileImpl> OpenFile(const std::filesystem::path& path, const Open
     if (id.version >= 400 && id.version < 500) {
         impl->model = mdf4::Parse(*impl->source, id, diagnostics, std::move(stop));
     } else if (id.version >= 300 && id.version < 400) {
-        throw Error(errc::UnsupportedVersion, std::format("MDF {} files are not supported yet", id.versionString));
+        impl->model = mdf3::Parse(*impl->source, id, diagnostics, std::move(stop));
     } else {
         throw Error(errc::UnsupportedVersion,
                     std::format("unsupported MDF version {} ('{}')", id.version, id.versionString));

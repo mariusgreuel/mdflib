@@ -233,3 +233,60 @@ An invalid formula is logged once, and its values evaluate to NaN.
   Invalidation bits are numbered in order.
 - **Scope of v1:** no SI, AT or EV blocks; `ConversionSpec` has no nested scale conversions or
   bitfield text.
+
+### D21 — MDF 3 reading and writing
+- **One model:** the MDF 3 parser (`detail/mdf3/parser.*`) fills the same model as MDF 4, so the
+  public API is identical. A few version-neutral model fields cover what MDF 4 has no field for:
+  - `DataGroup::rawData`: the data link points to the records themselves (no block header).
+  - `DataGroup::trailingRecordId`: "two record IDs", i.e. a UINT8 before and after each record.
+  - `Channel::samplingRate`: an MDF 3 virtual time channel (0 bits). Its raw value is
+    `index * sampling rate`, so exact integer reads (`ReadRawInto(int64/uint64)`) are rejected.
+  - `Conversion::stepTable`: the MDF 3 table without interpolation picks the next lower key,
+    while MDF 4 picks the nearest one.
+- **Byte order:** the ID block's default byte order applies to all block fields (including the
+  ID block's own integers) and to data types 0–3. Types 9–16 carry an explicit byte order. The
+  model always stores the explicit MDF 4 data types. VAX floats (types 4–6) are reported once and
+  cannot be decoded.
+- **Text:** metadata texts are decoded from the ID block's code page: 0 and 1252 as Windows-1252,
+  28591 as Latin-1, 65001 as UTF-8; others as Windows-1252, logged at `info`. String channels
+  (type 7) are Latin-1 (`DataType::StringLatin1`), because the code page does not apply to them.
+- **Names and comments:** the long name TX block wins over the 32-character short name. The
+  comment is the TX comment, or the 128-character description if there is none. MDF 3 units
+  are stored in the conversion, so `Channel::Unit()` falls back to it.
+- **Start time:** the 3.20+ time stamp is "local time without DST" = UTC + UTC offset, converted
+  to UTC with the offset exposed (DST offset 0). Without a time stamp the date/time strings
+  are used and flagged as local time.
+- **Conversions:** mapped to the MDF 4 layout where one exists, so `Values()` and the references
+  read the same for both versions:
+  - Text tables get a NIL default at the end; the default entry of a text range table moves
+    from the front to the end. Range semantics are those of MDF 4.
+  - Formula text becomes an algebraic conversion (`X1` is accepted).
+  - Polynomial, exponential and logarithmic conversions have no MDF 4 counterpart. They are the
+    new `ConversionType` values 128–130 (outside the MDF 4 range), with P1..P6/P7 as values. The
+    polynomial applies P6 only to values above P6/2 − 1, as the spec describes.
+  - The date/time conversions (132/133) turn 7/6-byte arrays into `CanOpenDate`/`CanOpenTime`
+    channels with an identity conversion.
+  - The number of parameters, not the UINT16 block size, determines how much of a CC block is
+    read, because the block size overflows for large tables.
+- **Other blocks:** CE becomes source information (DIM → ECU: name = ECU id, path =
+  description; Vector CAN → bus CAN: name = message, path = sender). TR, SR, CD and PR blocks are
+  reported once and skipped. Block sizes smaller than the spec minimum throw `FormatError`;
+  fields added by later versions are read only when the block is long enough.
+- **Writer (version 3.30 only):** shares the record building with MDF 4; only the output differs
+  (`detail/mdf3/writer.cpp`).
+  - Each data group's records must be one contiguous region, since MDF 3 has no data lists. The
+    first group that flushes a block writes straight into the file. Other groups spool to
+    temporary files next to the output (`<file>.~mdflib<N>.tmp`), which `Finalize()` appends
+    before writing that group's metadata. So memory stays bounded, and a single group (the usual
+    case) is written without copying. Temporary files are removed in every case.
+  - Not available in MDF 3, and rejected with `InvalidArgument`: compression, VLSD, invalidation
+    bits, float16, MIME/complex types, non-time masters, value-range-to-value and text-to-x
+    conversions, text tables with a default, formulas over 255 characters, records over
+    65,535 bytes, conversion blocks over 64 KiB.
+  - Files are limited to 4 GiB and groups to 2^32 − 1 records (`UnsupportedFeature`, raised as
+    soon as the limit is reached).
+  - String channels are written as Latin-1, metadata as Windows-1252 (code page 1252 in the ID
+    block). A unit without conversion is written as a 1:1 conversion, since only CC blocks hold
+    units. A virtual time channel stores the factor of its linear conversion as the sampling rate.
+  - Header properties other than author, department, project and subject cannot be stored and
+    are logged at `info`. The group name is used as the CG comment if there is no comment.

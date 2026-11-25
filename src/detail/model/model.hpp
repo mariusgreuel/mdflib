@@ -80,6 +80,9 @@ struct Conversion
     std::vector<std::uint64_t> masks; ///< cc_val (UINT64) for bitfield_text
     std::vector<ConversionRef> refs;  ///< cc_ref
     Index inverse = no_index;
+    /// Table without interpolation picks the next lower key (MDF 3) instead of
+    /// the nearest one (MDF 4).
+    bool stepTable = false;
     std::uint64_t fileOffset = 0;
 };
 
@@ -105,6 +108,9 @@ struct Channel
     Index source = no_index;
     std::uint64_t dataLink = 0;        ///< cn_data (signal data / referenced block), interpreted later
     std::uint64_t compositionLink = 0; ///< cn_composition (not yet supported)
+    /// Virtual channels: raw value = sample index * samplingRate if > 0 (MDF 3
+    /// virtual time channel), otherwise the sample index (MDF 4).
+    double samplingRate = 0.0;
     std::uint64_t fileOffset = 0;
 };
 
@@ -135,10 +141,21 @@ struct ChannelGroup
 struct DataGroup
 {
     Comment comment;
-    std::uint8_t recordIdSize = 0;
+    std::uint8_t recordIdSize = 0; ///< bytes of the record ID before each record
+    /// MDF 3 with two record IDs: the record ID is repeated after each record.
+    bool trailingRecordId = false;
+    /// MDF 3: dataLink points to the records themselves (no block header); the
+    /// data length follows from the channel groups' record sizes and counts.
+    bool rawData = false;
     std::uint64_t dataLink = 0;
     std::vector<ChannelGroup> channelGroups;
     std::uint64_t fileOffset = 0;
+
+    /// Bytes per record of `cg` in the data block, record IDs included.
+    [[nodiscard]] std::uint64_t RecordSize(const ChannelGroup& cg) const noexcept
+    {
+        return std::uint64_t{recordIdSize} * (trailingRecordId ? 2U : 1U) + cg.dataBytes + cg.invalidationBytes;
+    }
 };
 
 struct File

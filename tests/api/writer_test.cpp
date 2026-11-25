@@ -267,7 +267,9 @@ TEST(Writer, InvalidOptionsAreRejectedBeforeCreatingTheFile)
     expect({.version = mdf::Version{400}, .compression = {.algorithm = CompressionAlgorithm::Deflate}},
            mdf::errc::InvalidArgument);
     expect({.version = mdf::Version{440}}, mdf::errc::InvalidArgument);
-    expect({.version = mdf::Version{330}}, mdf::errc::UnsupportedFeature);
+    expect({.version = mdf::Version{320}}, mdf::errc::InvalidArgument);
+    expect({.version = mdf::Version{330}, .compression = {.algorithm = CompressionAlgorithm::Deflate}},
+           mdf::errc::InvalidArgument);
     expect({.blockSize = 0}, mdf::errc::InvalidArgument);
 }
 

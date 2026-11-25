@@ -21,6 +21,21 @@ TEST(Text, Latin1ToUtf8)
     EXPECT_EQ(DecodeText(Bytes({'A', 0xE4, 0xDF, 0}), TextEncoding::Latin1), "A\xC3\xA4\xC3\x9F");
 }
 
+TEST(Text, Windows1252RoundTrip)
+{
+    // 0x80 = euro sign, 0x9F = Y with diaeresis, 0x81 is undefined (kept as U+0081).
+    const auto cp = Bytes({'a', 0x80, 0x9F, 0x81, 0xE9});
+    const std::string utf8 = DecodeText(cp, TextEncoding::Windows1252);
+    EXPECT_EQ(utf8, "a\xE2\x82\xAC\xC5\xB8\xC2\x81\xC3\xA9");
+    EXPECT_EQ(EncodeText(utf8, TextEncoding::Windows1252), cp);
+    // Every byte round-trips.
+    for (unsigned c = 1; c < 256; ++c) {
+        const auto b = Bytes({c});
+        EXPECT_EQ(EncodeText(DecodeText(b, TextEncoding::Windows1252), TextEncoding::Windows1252), b) << c;
+    }
+    EXPECT_EQ(EncodeText("\xE4\xB8\xAD", TextEncoding::Windows1252), Bytes({'?'})); // not representable
+}
+
 TEST(Text, Utf8IsTrimmedAtNulAndBomRemoved)
 {
     EXPECT_EQ(DecodeText(Bytes({'a', 'b', 0, 'c'}), TextEncoding::Utf8), "ab");

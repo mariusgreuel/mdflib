@@ -4,6 +4,7 @@
 
 #include "detail/util/endian.hpp"
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -11,22 +12,23 @@
 
 namespace mdf::detail {
 
-/// Bounds-checked sequential reader for little-endian block data (all MDF
-/// block fields are little-endian, independent of the host).
+/// Bounds-checked sequential reader for block data. MDF 4 block fields are
+/// always little-endian; MDF 3 block fields use the file's default byte order.
 /// Reading past the end throws mdf::Error(errc::FormatError) carrying the
 /// absolute file offset, computed from base_offset.
 class ByteReader
 {
 public:
-    explicit ByteReader(std::span<const std::byte> data, std::uint64_t base_offset = 0) noexcept
-        : m_data(data), m_baseOffset(base_offset)
+    explicit ByteReader(std::span<const std::byte> data, std::uint64_t base_offset = 0,
+                        std::endian order = std::endian::little) noexcept
+        : m_data(data), m_baseOffset(base_offset), m_order(order)
     {}
 
     template <Loadable T>
     [[nodiscard]] T Read()
     {
         Require(sizeof(T));
-        const T value = LoadLe<T>(m_data.data() + m_pos);
+        const T value = Load<T>(m_data.data() + m_pos, m_order);
         m_pos += sizeof(T);
         return value;
     }
@@ -92,6 +94,7 @@ private:
 
     std::span<const std::byte> m_data;
     std::uint64_t m_baseOffset;
+    std::endian m_order;
     std::size_t m_pos = 0;
 };
 

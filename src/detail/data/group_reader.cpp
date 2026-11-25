@@ -3,6 +3,7 @@
 #include <mdf/error.hpp>
 
 #include "detail/diagnostics.hpp"
+#include "detail/io/file_source.hpp"
 #include "detail/mdf4/block.hpp"
 #include "detail/util/cancellation.hpp"
 #include "detail/util/endian.hpp"
@@ -11,6 +12,31 @@
 #include <format>
 
 namespace mdf::detail {
+
+DataStream OpenRawData(const FileSource& source, const model::DataGroup& dg, const Diagnostics& diagnostics)
+{
+    if (dg.dataLink == 0) {
+        return {};
+    }
+    if (dg.dataLink > source.Size()) {
+        throw Error(errc::InvalidLink, "data block link points outside the file", dg.fileOffset);
+    }
+    std::uint64_t size = 0;
+    for (const auto& cg : dg.channelGroups) {
+        const std::uint64_t record_size = dg.RecordSize(cg);
+        const std::uint64_t bytes = record_size != 0 && cg.cycleCount > UINT64_MAX / record_size
+                                        ? UINT64_MAX
+                                        : record_size * cg.cycleCount;
+        size = bytes > UINT64_MAX - size ? UINT64_MAX : size + bytes;
+    }
+    const std::uint64_t available = source.Size() - dg.dataLink;
+    if (size > available) {
+        diagnostics.Warning({"DG", dg.fileOffset}, "data block exceeds the end of the file by {} bytes",
+                            size - available);
+        size = available;
+    }
+    return DataStream::OpenRaw(source, dg.dataLink, size);
+}
 
 GroupReader::GroupReader(const FileSource& source, BlockCache* cache, const model::DataGroup& dg,
                          const model::ChannelGroup& cg, const Diagnostics& diagnostics, const std::stop_token& stop)
@@ -22,8 +48,9 @@ GroupReader::GroupReader(const FileSource& source, BlockCache* cache, const mode
         throw Error(errc::InvalidArgument, "variable length channel groups have no records to read", cg.fileOffset);
     }
 
-    m_recordSize = std::size_t{dg.recordIdSize} + cg.dataBytes + cg.invalidationBytes;
-    m_data = DataStream::Open(source, dg.dataLink, "DT", cache, diagnostics, stop);
+    m_recordSize = NarrowCast<std::size_t>(dg.RecordSize(cg));
+    m_data = dg.rawData ? OpenRawData(source, dg, diagnostics)
+                        : DataStream::Open(source, dg.dataLink, "DT", cache, diagnostics, stop);
     m_sampleCount = cg.cycleCount;
 
     if (m_recordSize != 0) {

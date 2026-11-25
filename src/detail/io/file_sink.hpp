@@ -43,4 +43,23 @@ private:
     std::uint64_t m_size = 0;
 };
 
+/// Temporary file that collects data to be copied into a FileSink later.
+/// The file is removed by the destructor.
+class SpoolFile
+{
+public:
+    explicit SpoolFile(std::filesystem::path path) : m_sink(std::move(path)) {}
+    SpoolFile(const SpoolFile&) = delete;
+    SpoolFile& operator=(const SpoolFile&) = delete;
+    ~SpoolFile();
+
+    void Write(std::span<const std::byte> data) { m_sink.Write(data); }
+    [[nodiscard]] std::uint64_t Size() const noexcept { return m_sink.Position(); }
+    /// Appends the whole content to `target` (closes the spool file first).
+    void CopyTo(FileSink& target);
+
+private:
+    FileSink m_sink;
+};
+
 } // namespace mdf::detail

@@ -20,6 +20,11 @@ class Diagnostics;
 class BlockCache;
 class FileSource;
 
+/// The records of an MDF 3 data group (no block structure): all channel
+/// groups' records, clipped to the end of the file (logged).
+[[nodiscard]] DataStream OpenRawData(const FileSource& source, const model::DataGroup& dg,
+                                     const Diagnostics& diagnostics);
+
 class GroupReader
 {
 public:

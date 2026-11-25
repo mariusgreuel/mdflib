@@ -10,9 +10,9 @@ updated (status, commit, notes). Acceptance criteria are written so a reviewer c
 | 3 | MDF4 parser → model → public metadata API, `mdfdump` | done | `02d2805` |
 | 4 | MDF4 data: DT/DL/SD/VLSD, invalidation, range + streaming reads, conversions | done | `3996ad4` |
 | 5 | Compression: DZ/HL decode (all zip types), LRU cache | done | `c44e21a` |
-| 6 | MDF4 writer (uncompressed, then compressed), round-trip tests | done | "Add MDF4 writer" |
-| 7 | MDF3 parser, data, conversions, MDF3 writer | next | |
-| 8 | Unsorted data (both versions) | planned | |
+| 6 | MDF4 writer (uncompressed, then compressed), round-trip tests | done | `ad5a84c` |
+| 7 | MDF3 parser, data, conversions, MDF3 writer | done | "Add MDF3 reading and writing" |
+| 8 | Unsorted data (both versions) | next | |
 | 9 | Time-range selection, performance tuning, benchmarks, docs (README, Doxygen) | planned | |
 
 ---
@@ -247,14 +247,56 @@ Not in v1 (decision D20): source information (SI), attachments, events, MDF3 out
 (milestone 7), appending to existing files, nested scale conversions and bitfield text in
 `ConversionSpec`.
 
-## 7 — MDF3 (next)
+## 7 — MDF3 (done)
 
-Acceptance:
-- [ ] Parse and write MDF 3.3 files, including the default byte order from the ID block,
-      Motorola signals, all MDF3 conversions, and Latin-1 text
-- [ ] Round trip MDF3 → read through the same public API as MDF4
+Delivered:
+- `detail::mdf3::Parse` (`src/detail/mdf3/parser.*`): ID/HD/TX/DG/CG/CN/CC/CE blocks in either
+  byte order, into the version-neutral model (decision D21). `File::Open` dispatches 3.00–3.99.
+- Data: raw MDF 3 data blocks (`DataStream::OpenRaw`, clipped to the end of the file), record IDs
+  before and after records, virtual time channels with a sampling rate.
+- Conversions: all MDF 3 types. New `ConversionType::Polynomial`, `Exponential`, `Logarithmic`;
+  step semantics for MDF 3 tables; date/time conversions as CANopen date/time channels.
+- Text: Windows-1252 encoding (`TextEncoding::Windows1252`), code page selection.
+- Writer: `WriterOptions::version = Version{330}` writes MDF 3.30 (`src/detail/mdf3/writer.cpp`);
+  interleaved groups spool to temporary files. `mdfgen --mdf3`.
+- Test helper `tests/support/mdf3_builder.hpp`; 17 new tests (221 in total).
 
-## 8 — Unsorted data
+Acceptance (verified):
+- [x] Parse and write MDF 3.3 files, including:
+  - The default byte order from the ID block: a big-endian file (ID block, block fields and
+    data in Motorola order) with default-order and explicit little-endian channels.
+  - Motorola signals: bit fields at bit offset 6 and big-endian integers/floats.
+  - All MDF 3 conversions, each checked against its formula: linear, both tables (MDF 3 step
+    semantics), polynomial with the two's complement rule, both forms of exponential and
+    logarithmic, rational, formula, text table, text range table with its default entry, 1:1,
+    date. A table larger than the UINT16 block size is read from its count.
+  - Latin-1 / Windows-1252 text: code page 1252 comment with é and €, Latin-1 string channels.
+- [x] Round trip MDF3 → read through the same public API as MDF4:
+  - Every writable type: integers 8–64 bits LE/BE, float32/64, Latin-1 strings, byte arrays,
+    CANopen date, virtual time.
+  - Linear/rational/algebraic/table/text conversions, unit-only channels, names longer than
+    31 characters, channels beyond byte 8191 (additional byte offset).
+  - Header metadata and start time with time zone.
+  - Three interleaved groups through spool files, which are removed afterwards. Unsupported
+    specifications are rejected.
+- [x] Reference files: `compare_sincos_330` gives the same physical values as its MDF 4.10 twin,
+      and the same start time (17:00 UTC). `compare_mdf_310` and `compare_mdf_330` match
+      `compare_mdf_400` channel by channel (name, unit, data type, all values as text).
+      Parsing them logs no warnings.
+- [x] Robustness: DG cycle, CN link beyond EOF or to the wrong block, invalid record ID count,
+      short HD → `mdf::Error`. A broken CC/TX link is logged and treated as NIL. A data block
+      beyond EOF is clipped with a warning.
+- [x] Memory stays bounded: 250M records (3.3 GiB, MDF 3.30) written with `mdfgen --mdf3` in
+      release mode at 5.7 MiB peak private memory and 162 MiB/s. `mdfdump --scan` reads them
+      back at 414 MiB/s with 10.5 MiB peak private memory.
+- [x] Tests pass on MSVC (static, shared, release) and GCC 15 with ASan/UBSan
+
+Notes:
+- Unsorted MDF 3 files (several channel groups per data group) are parsed; reading their data
+  is milestone 8.
+- Not yet verified: MDF 3 files written by mdflib opened in another tool (no such tool here).
+
+## 8 — Unsorted data (next)
 
 Acceptance:
 - [ ] Unsorted files with record IDs of 1, 2, 4 and 8 bytes; VLSD records mixed in

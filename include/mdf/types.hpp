@@ -98,6 +98,10 @@ enum class ConversionType : std::uint8_t
     TextToValue = 9,
     TextToText = 10,
     BitfieldText = 11,
+    // MDF 3 only (values outside the MDF 4 range). Values() holds P1..P6 / P1..P7.
+    Polynomial = 128,  ///< (P2 - P4 (x - P5 - P6)) / (P3 (x - P5 - P6) - P1)
+    Exponential = 129, ///< ln(((x - P7) P6 - P3) / P1) / P2, or ln((P3 / (x - P7) - P6) / P4) / P5 if P1 = 0
+    Logarithmic = 130, ///< exp(((x - P7) P6 - P3) / P1) / P2, or exp((P3 / (x - P7) - P6) / P4) / P5 if P1 = 0
 };
 
 enum class SourceType : std::uint8_t
