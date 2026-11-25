@@ -33,10 +33,10 @@ public:
     [[nodiscard]] const ChannelDecoder& Decoder() const noexcept { return m_decoder; }
     [[nodiscard]] const Converter& Conversion() const noexcept { return m_converter; }
 
-    /// Value bytes of a record: field bytes, or the VLSD value.
-    [[nodiscard]] std::span<const std::byte> Bytes(const std::byte* record, ViewBuffer& scratch) const;
+    /// Value bytes of record `index`: field bytes, or the VLSD value.
+    [[nodiscard]] std::span<const std::byte> Bytes(const std::byte* record, std::uint64_t index, ViewBuffer& scratch) const;
     /// Decoded string value (Text channels).
-    [[nodiscard]] std::string Text(const std::byte* record, ViewBuffer& scratch) const;
+    [[nodiscard]] std::string Text(const std::byte* record, std::uint64_t index, ViewBuffer& scratch) const;
 
 private:
     const model::Channel* m_channel;

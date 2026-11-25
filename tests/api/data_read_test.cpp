@@ -381,7 +381,7 @@ TEST(DataLayouts, UnsupportedStorageIsReported)
 
     const auto unsorted =
         SingleChannelFile(1, 1, [](Mdf4Builder& b, std::span<const std::byte> data) { return b.Dt(data); }, 2);
-    EXPECT_EQ(ReadError(unsorted).code(), mdf::errc::UnsupportedFeature);
+    EXPECT_EQ(ReadError(unsorted).code(), mdf::errc::FormatError); // unsorted, but without record IDs
 
     const auto wrong_type =
         SingleChannelFile(1, 1, [](Mdf4Builder& b, std::span<const std::byte>) { return b.Tx("not data"); });

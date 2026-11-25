@@ -29,6 +29,7 @@ add_library(mdflib_obj OBJECT
     detail/data/channel_reader.cpp
     detail/data/data_stream.cpp
     detail/data/group_reader.cpp
+    detail/data/unsorted_index.cpp
     detail/file_impl.cpp
     detail/id_block.cpp
     detail/mdf3/parser.cpp

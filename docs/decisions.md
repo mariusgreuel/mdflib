@@ -290,3 +290,27 @@ An invalid formula is logged once, and its values evaluate to NaN.
     units. A virtual time channel stores the factor of its linear conversion as the sampling rate.
   - Header properties other than author, department, project and subject cannot be stored and
     are logged at `info`. The group name is used as the CG comment if there is no comment.
+
+### D22 — Unsorted data
+- **Index instead of sorting:** a data group with several channel groups is read through
+  `detail::UnsortedIndex`. One sequential scan identifies every record by its record ID and
+  stores the stream position of every 1024th record per channel group: 8 bytes per 1024
+  records. A range read starts at the nearest index entry and walks forward, skipping other
+  groups' records. No sorted copy is made, and memory stays bounded for any file size.
+- **Lifetime:** the index is built on first data access to the group, through
+  `FileImpl::IndexFor`, and shared by all readers of the `File`. Readers of other data groups are
+  not blocked. The build honours the read's `std::stop_token`; a cancelled build is not cached.
+  `SampleReader` builds the index in its constructor, which has no stop token.
+- **Sequential reads** keep a cursor (record index, position, and the buffered window), so
+  consecutive chunks continue where the last one ended instead of starting at an index entry.
+- **Record layout:** fixed-length records are the record ID (1, 2, 4 or 8 bytes, little-endian;
+  MDF 3: 1 byte, optionally repeated after the record) plus the channel group's record bytes.
+  VL records of VLSD/VLSC channel groups are record ID, UINT32 length, value.
+- **VLSD channel groups:** a VLSD channel whose `cn_data` points to a VLSD channel group of the
+  same data group takes the value of sample n from the n-th VL record (spec 6.14.4). The offset
+  stored in the parent record is not used. This also works for unfinalized files whose offsets
+  were never updated (`id_unfin_flags` bit 6).
+- **Damaged data:** an unknown record ID or a truncated record ends the scan with a warning. Later
+  bytes are ignored and the sample counts are clipped to the records found. An unsorted group
+  without record IDs is a `FormatError`. If two channel groups share a record ID, the first
+  one keeps it (warning).

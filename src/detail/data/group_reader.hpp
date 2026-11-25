@@ -1,15 +1,19 @@
 #pragma once
 
-// Record access for one channel group of a sorted data group: resolves the
-// data blocks once and hands out records chunk by chunk (zero-copy where the
-// data is memory-mapped and the chunk lies within one data block).
+// Record access for one channel group: resolves the data blocks once and
+// hands out records chunk by chunk. Sorted data groups are read in place
+// (zero-copy where the data is memory-mapped and the chunk lies within one
+// data block); records of unsorted data groups are gathered through the data
+// group's UnsortedIndex.
 
 #include "detail/data/data_stream.hpp"
+#include "detail/data/unsorted_index.hpp"
 #include "detail/model/model.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <stop_token>
 #include <vector>
@@ -17,20 +21,23 @@
 namespace mdf::detail {
 
 class Diagnostics;
-class BlockCache;
 class FileSource;
+struct FileImpl;
 
 /// The records of an MDF 3 data group (no block structure): all channel
 /// groups' records, clipped to the end of the file (logged).
 [[nodiscard]] DataStream OpenRawData(const FileSource& source, const model::DataGroup& dg,
                                      const Diagnostics& diagnostics);
 
+/// Not thread-safe (keeps a read position); create one per thread.
 class GroupReader
 {
 public:
-    /// Throws errc::UnsupportedFeature for unsorted data groups and for data
-    /// storage not supported yet (compression, column storage).
-    GroupReader(const FileSource& source, BlockCache* cache, const model::DataGroup& dg, const model::ChannelGroup& cg,
+    GroupReader() = default;
+    /// For unsorted data groups the record index is built on first use
+    /// (cancellable). Throws errc::UnsupportedFeature for data storage that is
+    /// not supported (column storage, custom compression).
+    GroupReader(const FileImpl& file, const model::DataGroup& dg, const model::ChannelGroup& cg,
                 const Diagnostics& diagnostics, const std::stop_token& stop);
 
     /// Number of records available: cg_cycle_count, limited to the records
@@ -57,24 +64,33 @@ public:
 private:
     static void CheckCancelled(const std::stop_token& stop);
 
-    DataStream m_data;
+    DataStream m_data; ///< sorted data groups
+    std::shared_ptr<const UnsortedIndex> m_index;
+    std::size_t m_group = 0;
+    mutable UnsortedIndex::Cursor m_cursor;
     std::size_t m_recordSize = 0;
     std::uint64_t m_sampleCount = 0;
 };
 
-/// VLSD signal data of one channel: a sequence of (UINT32 length, bytes).
+/// VLSD values of one channel: an SD stream of (UINT32 length, bytes), or the
+/// VL records of a VLSD channel group in an unsorted data group.
 class SignalData
 {
 public:
-    SignalData(const FileSource& source, BlockCache* cache, const model::Channel& ch, const Diagnostics& diagnostics,
-               const std::stop_token& stop);
+    SignalData(const FileImpl& file, const model::DataGroup& dg, const model::Channel& ch,
+               const Diagnostics& diagnostics, const std::stop_token& stop);
 
-    /// Value bytes at `offset` (as stored in the record). Throws
-    /// errc::FormatError if the offset or length is outside the signal data.
-    [[nodiscard]] std::span<const std::byte> Value(std::uint64_t offset, ViewBuffer& scratch) const;
+    /// Value of sample `sample`, stored at `offset` (the offset in the record;
+    /// unused for VLSD channel groups, whose n-th record belongs to sample n).
+    /// Throws errc::FormatError if the value is outside the signal data.
+    [[nodiscard]] std::span<const std::byte> Value(std::uint64_t offset, std::uint64_t sample,
+                                                   ViewBuffer& scratch) const;
 
 private:
     DataStream m_data;
+    std::shared_ptr<const UnsortedIndex> m_index;
+    std::size_t m_group = 0;
+    mutable UnsortedIndex::Cursor m_cursor;
 };
 
 template <typename Visit>

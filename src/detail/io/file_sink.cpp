@@ -106,7 +106,7 @@ void SpoolFile::CopyTo(FileSink& target)
     }
     std::vector<std::byte> chunk(std::size_t{1} << 20U);
     for (std::uint64_t left = m_sink.Position(); left != 0;) {
-        const auto n = static_cast<std::size_t>(std::min<std::uint64_t>(left, chunk.size()));
+        const auto n = NarrowCast<std::size_t>(std::min<std::uint64_t>(left, chunk.size()));
         errno = 0;
         in.read(reinterpret_cast<char*>(chunk.data()), static_cast<std::streamsize>(n));
         if (static_cast<std::size_t>(in.gcount()) != n) {

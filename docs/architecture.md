@@ -19,7 +19,7 @@ Rationale for the choices is in [decisions.md](decisions.md).
 | (detail::mdf3)    [done] | Writer core + MDF4 output     [done] |
 +--------------------------+--------------------------------------+
 | Data pipeline (detail::data): DT/DL/SD, VLSD, HL/DZ,    [done] |
-|   record decoding, LRU block cache; unsorted index    [planned] |
+|   record decoding, LRU block cache, unsorted index       [done] |
 | Conversions (detail::conv) + formula evaluator           [done] |
 | Codecs (detail::codec): deflate, zstd, lz4, transpose    [done] |
 +-----------------------------------------------------------------+
@@ -223,13 +223,14 @@ Performance-specialised bulk decoders follow in milestone 9.
 ```
 Channel::Read* / SampleReader
    └─ ChannelReader (detail/data/channel_reader.*)       one per call / per reader
-        ├─ GroupReader  (group_reader.*)  records of a sorted DG, chunked, count clipped
+        ├─ GroupReader  (group_reader.*)  records of a DG, chunked, count clipped
+        │    ├─ UnsortedIndex (unsorted_index.*) unsorted DGs: sparse positions per CG, per File
         │    └─ DataStream (data_stream.*) DT | DZ | [HL→]DL→(DT|DZ)… → fragments
         │         ├─ codec (detail/codec/codec.*) inflate / zstd / lz4 + un-transpose
         │         └─ BlockCache (block_cache.*) per File, LRU by DZ offset, byte budget
         ├─ ChannelDecoder (channel_decoder.*) value class, BitLayout, field bytes, invalidation
         ├─ Converter (detail/conv/converter.*) CC evaluation; Formula (formula.*) for cc_type 3
-        └─ SignalData (group_reader.*)    VLSD: DataStream over SD/DZ blocks, (UINT32 len, bytes)
+        └─ SignalData (group_reader.*)    VLSD: SD/DZ blocks (UINT32 len, bytes) or a VLSD CG
 ```
 
 - **DataStream** reads only block headers (`Block::ReadHeader`), so huge DT blocks are never
@@ -240,20 +241,23 @@ Channel::Read* / SampleReader
 - **Chunking:** `RecordsPerChunk` keeps chunks of `Channel::Read*` around 4 MiB of records.
   `SampleReader` uses its own chunk size (default 65,536 records).
 - **Value classes:** Unsigned, Signed, Float (16/32/64 bit), Index (virtual channels: raw value
-  = sample index, times the sampling rate of an MDF 3 virtual time channel), Text (Latin-1, UTF-8, UTF-16 LE/BE, BOM → UTF-8 via `util/text.*`), Bytes.
+  = sample index, times the sampling rate of an MDF 3 virtual time channel), Text (Latin-1,
+  UTF-8, UTF-16 LE/BE, BOM → UTF-8 via `util/text.*`), Bytes.
   A VLSD channel holds a little-endian offset into the signal data.
 - **Conversion range semantics** follow the channel: `[min, max]` for integers, `[min, max)` for
   floats. Nested scale conversions are limited to depth 16, which also stops cycles.
-- **Not supported yet** (`errc::UnsupportedFeature`): unsorted DGs and VLSD channel groups
-  (milestone 8), LD/DV/DI, MLSD, VLSC, custom compression (254).
+- **Unsorted data groups** (decision D22): `FileImpl::IndexFor` builds an `UnsortedIndex` on
+  first use, with one cancellable scan, and caches it per data group. `GroupReader::Records`
+  gathers a chunk's records (record IDs included, so the decoders are unchanged) from the
+  nearest index entry, or from its cursor. VLSD channel groups are read as the n-th VL record
+  of sample n.
+- **Not supported yet** (`errc::UnsupportedFeature`): LD/DV/DI, MLSD, VLSC, custom compression (254).
 
-## 8. Planned internals
+## 8. Threading
 
-1. **Unsorted files.** A one-time, cancellable scan builds a sparse index per record ID (block
-   and offset every N records). Sample ranges can then be read without building a sorted copy.
-2. **Threading.** A `File` can be read from several threads at once: the model is immutable
-   after opening, every read creates its own decoder state, and the block cache is locked.
-   A `Writer` is single-threaded.
+A `File` can be read from several threads at once. The model is immutable after opening, and
+every read creates its own decoder state. The block cache and the unsorted index cache are
+locked. `GroupReader`, `SampleReader` and `Writer` are single-threaded objects.
 
 ## 9. Writer (implemented)
 

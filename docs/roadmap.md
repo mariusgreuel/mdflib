@@ -11,9 +11,9 @@ updated (status, commit, notes). Acceptance criteria are written so a reviewer c
 | 4 | MDF4 data: DT/DL/SD/VLSD, invalidation, range + streaming reads, conversions | done | `3996ad4` |
 | 5 | Compression: DZ/HL decode (all zip types), LRU cache | done | `c44e21a` |
 | 6 | MDF4 writer (uncompressed, then compressed), round-trip tests | done | `ad5a84c` |
-| 7 | MDF3 parser, data, conversions, MDF3 writer | done | "Add MDF3 reading and writing" |
-| 8 | Unsorted data (both versions) | next | |
-| 9 | Time-range selection, performance tuning, benchmarks, docs (README, Doxygen) | planned | |
+| 7 | MDF3 parser, data, conversions, MDF3 writer | done | `6c27640` |
+| 8 | Unsorted data (both versions) | done | "Add unsorted data access" |
+| 9 | Time-range selection, performance tuning, benchmarks, docs (README, Doxygen) | next | |
 
 ---
 
@@ -296,13 +296,44 @@ Notes:
   is milestone 8.
 - Not yet verified: MDF 3 files written by mdflib opened in another tool (no such tool here).
 
-## 8 — Unsorted data (next)
+## 8 — Unsorted data (done)
 
-Acceptance:
-- [ ] Unsorted files with record IDs of 1, 2, 4 and 8 bytes; VLSD records mixed in
-- [ ] Range reads without a full sorted copy; the index build can be cancelled
+Delivered:
+- `detail::UnsortedIndex` / `RecordWalker` (`src/detail/data/unsorted_index.*`): sparse record
+  index per channel group, built by one cancellable scan and cached per data group in
+  `FileImpl` (decision D22).
+- `GroupReader` reads unsorted groups through the index. `SignalData` reads VLSD channel
+  groups (n-th VL record = sample n). Both MDF 3 (one or two record IDs) and MDF 4 are covered.
+- `GroupReader`/`SignalData` take the `FileImpl`; `ChannelReader::Bytes/Text` take the sample index.
+- 12 new tests (233 in total).
 
-## 9 — Finish
+Acceptance (verified):
+- [x] Unsorted files with record IDs of 1, 2, 4 and 8 bytes; VLSD records mixed in:
+  - MDF 4: three channel groups, one of them a VLSD channel group whose VL records come
+    before or after their parent records, split over three DT blocks that cut through records.
+  - All values, texts, range reads across index entries and block boundaries, and
+    `SampleReader` streaming, each in memory-mapped and buffered mode.
+  - MDF 3 with one and two record IDs.
+- [x] Range reads without a full sorted copy; the index build can be cancelled:
+  - A requested stop throws `OperationCancelled` from `ReadRaw` and `AvailableSampleCount`, and
+    the next read succeeds.
+  - Unknown record IDs and truncated records end the data with a warning.
+  - Memory stays bounded. A generated unsorted file (200M + 100M interleaved records, 2.7 GiB;
+    scratch generator, not committed) was streamed with `mdfdump --scan` in release mode:
+
+    | Mode | Peak private memory | Throughput |
+    |---|---|---|
+    | Memory-mapped | 13 MiB | 253 MiB/s |
+    | Buffered | 8 MiB | 180 MiB/s |
+
+    The index for this file takes 2.3 MiB.
+- [x] Tests pass on MSVC (static, shared, release) and GCC 15 with ASan/UBSan
+
+Notes:
+- The writer always writes sorted files (one channel group per data group).
+- Not supported: VLSC channels (MDF 4.3 size channel), whose VL records are still indexed.
+
+## 9 — Finish (next)
 
 Acceptance:
 - [ ] `FindSampleRange(t_begin, t_end)` works with monotonic and non-monotonic masters

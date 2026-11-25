@@ -53,7 +53,7 @@ double PhysicalOf(const ChannelReader& reader, const std::byte* record, std::uin
     if (decoder.IsNumeric()) {
         return reader.Conversion().ToDouble(decoder.Raw(record, index));
     }
-    const auto value = reader.Conversion().Convert(reader.Text(record, scratch));
+    const auto value = reader.Conversion().Convert(reader.Text(record, index, scratch));
     if (const auto* d = std::get_if<double>(&value)) {
         return *d;
     }
@@ -104,7 +104,7 @@ std::size_t ReadRawIntegers(const ChannelReader& reader, SampleRange range, std:
 std::uint64_t Channel::AvailableSampleCount(std::stop_token stop) const
 {
     const detail::Diagnostics diagnostics(m_file->logger);
-    return detail::GroupReader(*m_file->source, m_file->cache.get(), *m_dg, *m_cg, diagnostics, stop).SampleCount();
+    return detail::GroupReader(*m_file, *m_dg, *m_cg, diagnostics, stop).SampleCount();
 }
 
 std::size_t Channel::ReadRawInto(SampleRange range, std::span<double> out, std::stop_token stop) const
@@ -188,7 +188,7 @@ std::vector<std::string> Channel::ReadText(SampleRange range, std::stop_token st
         if (decoder.IsNumeric()) {
             texts[i] = to_text(reader.Conversion().Convert(decoder.Raw(record, index)));
         } else {
-            texts[i] = to_text(reader.Conversion().Convert(reader.Text(record, scratch)));
+            texts[i] = to_text(reader.Conversion().Convert(reader.Text(record, index, scratch)));
         }
     });
     return texts;
@@ -199,8 +199,8 @@ std::vector<std::vector<std::byte>> Channel::ReadBytes(SampleRange range, std::s
     const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop);
     std::vector<std::vector<std::byte>> values(reader.Group().ClipCount(range.first, range.count));
     detail::ViewBuffer scratch;
-    ForEachRecord(reader, range, values.size(), stop, [&](const std::byte* record, std::uint64_t, std::size_t i) {
-        const auto bytes = reader.Bytes(record, scratch);
+    ForEachRecord(reader, range, values.size(), stop, [&](const std::byte* record, std::uint64_t index, std::size_t i) {
+        const auto bytes = reader.Bytes(record, index, scratch);
         values[i].assign(bytes.begin(), bytes.end());
     });
     return values;
