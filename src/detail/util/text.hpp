@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace mdf::detail {
 
@@ -26,5 +28,19 @@ enum class TextEncoding
 
 /// Appends the UTF-8 encoding of a Unicode code point.
 void AppendUtf8(std::string& out, std::uint32_t code_point);
+
+} // namespace mdf::detail
+
+namespace mdf::detail {
+
+/// Encodes UTF-8 text in `encoding`. Invalid UTF-8 becomes U+FFFD; characters
+/// outside Latin-1 become '?'. TextEncoding::Bom writes UTF-8 with a BOM. No
+/// terminating NUL is appended.
+[[nodiscard]] std::vector<std::byte> EncodeText(std::string_view utf8, TextEncoding encoding);
+
+/// Length of the longest prefix of `encoded` (produced by EncodeText) that is
+/// at most `max_bytes` long and does not split a character.
+[[nodiscard]] std::size_t TruncatedLength(std::span<const std::byte> encoded, std::size_t max_bytes,
+                                          TextEncoding encoding) noexcept;
 
 } // namespace mdf::detail

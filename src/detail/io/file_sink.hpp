@@ -1,0 +1,46 @@
+#pragma once
+
+// Sequential output file with support for patching earlier bytes (links and
+// headers that become known only later).
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <span>
+#include <vector>
+
+namespace mdf::detail {
+
+class FileSink
+{
+public:
+    /// Creates or truncates the file. Throws mdf::Error with the OS error code.
+    explicit FileSink(std::filesystem::path path);
+
+    FileSink(const FileSink&) = delete;
+    FileSink& operator=(const FileSink&) = delete;
+
+    /// Current end of the file, i.e. the offset of the next appended byte.
+    [[nodiscard]] std::uint64_t Position() const noexcept { return m_size; }
+    [[nodiscard]] const std::filesystem::path& Path() const noexcept { return m_path; }
+
+    void Write(std::span<const std::byte> data);
+    /// Appends zero bytes up to the next multiple of 8 (MDF 4 block alignment).
+    void Align8();
+    /// Overwrites already written bytes at `offset`.
+    void Patch(std::uint64_t offset, std::span<const std::byte> data);
+    /// Flushes and closes; throws on failure. Further writes are invalid.
+    void Close();
+    [[nodiscard]] bool IsOpen() const noexcept { return m_stream.is_open(); }
+
+private:
+    void Check(const char* what);
+
+    std::filesystem::path m_path;
+    std::vector<char> m_buffer;
+    std::ofstream m_stream;
+    std::uint64_t m_size = 0;
+};
+
+} // namespace mdf::detail

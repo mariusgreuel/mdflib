@@ -25,4 +25,5 @@ See [roadmap.md](roadmap.md) for details.
 - Milestone 3 (MDF4 parser and metadata API, mdfdump) — done
 - Milestone 4 (MDF4 data access and conversions) — done
 - Milestone 5 (compressed data, block cache) — done
-- Milestone 6 (MDF4 writer) — next
+- Milestone 6 (MDF4 writer) — done
+- Milestone 7 (MDF3 read and write) — next

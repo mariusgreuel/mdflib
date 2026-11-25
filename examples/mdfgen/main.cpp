@@ -1,0 +1,109 @@
+// mdfgen - writes a synthetic MDF 4 file with mdf::Writer (benchmarks,
+// interoperability checks).
+//
+// Usage: mdfgen [--records N] [--compression none|deflate|zstd|lz4] [--no-transpose]
+//               [--block-size BYTES] [--text] <file>
+//
+// Channel group "synthetic": time (float64 master, 1 ms raster), counter
+// (uint32), sine (int16 with linear conversion), optional VLSD text.
+
+#include <mdf/mdf.hpp>
+
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <format>
+#include <iostream>
+#include <numbers>
+#include <string>
+#include <string_view>
+
+namespace {
+
+int Usage()
+{
+    std::cerr << "usage: mdfgen [--records N] [--compression none|deflate|zstd|lz4] [--no-transpose]\n"
+                 "              [--block-size BYTES] [--text] <file>\n";
+    return 2;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    std::uint64_t records = 1'000'000;
+    mdf::WriterOptions options;
+    bool text = false;
+    std::string path;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        const bool has_value = i + 1 < argc;
+        if (arg == "--records" && has_value) {
+            records = std::stoull(argv[++i]);
+        } else if (arg == "--block-size" && has_value) {
+            options.blockSize = std::stoull(argv[++i]);
+        } else if (arg == "--compression" && has_value) {
+            const std::string_view name = argv[++i];
+            if (name == "none") {
+                options.compression.algorithm = mdf::CompressionAlgorithm::None;
+            } else if (name == "deflate") {
+                options.compression.algorithm = mdf::CompressionAlgorithm::Deflate;
+            } else if (name == "zstd") {
+                options.compression.algorithm = mdf::CompressionAlgorithm::Zstd;
+            } else if (name == "lz4") {
+                options.compression.algorithm = mdf::CompressionAlgorithm::Lz4;
+            } else {
+                return Usage();
+            }
+        } else if (arg == "--no-transpose") {
+            options.compression.transpose = false;
+        } else if (arg == "--text") {
+            text = true;
+        } else if (arg.starts_with("-") || !path.empty()) {
+            return Usage();
+        } else {
+            path = arg;
+        }
+    }
+    if (path.empty()) {
+        return Usage();
+    }
+
+    mdf::StreamLogger logger(std::cerr);
+    options.logger = &logger;
+    try {
+        const auto start = std::chrono::steady_clock::now();
+        auto writer = mdf::Writer::Create(path, options);
+        writer.SetComment("synthetic data written by mdfgen");
+        writer.SetAuthor("mdfgen");
+        auto group = writer.AddChannelGroup("synthetic");
+        const auto time = group.AddChannel(mdf::ChannelSpec::Time());
+        const auto counter = group.AddChannel(mdf::ChannelSpec::Numeric("counter", mdf::DataType::UnsignedLe, 32));
+        auto sine_spec = mdf::ChannelSpec::Numeric("sine", mdf::DataType::SignedLe, 16);
+        sine_spec.conversion = mdf::ConversionSpec::Linear(0.0, 1.0 / 32767.0);
+        const auto sine = group.AddChannel(sine_spec);
+        const auto label = text ? group.AddChannel(mdf::ChannelSpec::Text("label")) : 0;
+
+        for (std::uint64_t i = 0; i < records; ++i) {
+            const double t = static_cast<double>(i) * 1e-3;
+            group.SetValue(time, t);
+            group.SetUnsigned(counter, i);
+            group.SetValue(sine, 32767.0 * std::sin(2.0 * std::numbers::pi * t));
+            if (text) {
+                group.SetText(label, std::format("sample {}", i));
+            }
+            group.AppendRecord();
+        }
+        writer.Finalize();
+
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        const double mib = static_cast<double>(records) * 14.0 / 1048576.0;
+        std::cout << std::format("wrote {} records (MDF {}) to {}: {:.1f} MiB of records in {:.3f} s ({:.0f} MiB/s)\n",
+                                 records, writer.Version().number, path, mib, seconds,
+                                 mib / std::max(seconds, 1e-9));
+        return EXIT_SUCCESS;
+    } catch (const mdf::Error& e) {
+        std::cerr << "mdfgen: " << e.what() << '\n';
+        return EXIT_FAILURE;
+    }
+}

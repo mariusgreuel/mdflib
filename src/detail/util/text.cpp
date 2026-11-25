@@ -130,3 +130,138 @@ std::string DecodeText(std::span<const std::byte> data, TextEncoding encoding)
 }
 
 } // namespace mdf::detail
+
+namespace mdf::detail {
+
+namespace {
+
+/// Decodes the UTF-8 sequence at s[i] and advances i; invalid -> U+FFFD.
+std::uint32_t NextCodePoint(std::string_view s, std::size_t& i) noexcept
+{
+    const auto byte = [&](std::size_t k) { return static_cast<std::uint8_t>(s[k]); };
+    const std::uint8_t c = byte(i);
+    std::size_t length = 0;
+    std::uint32_t cp = 0;
+    if (c < 0x80U) {
+        ++i;
+        return c;
+    }
+    if ((c & 0xE0U) == 0xC0U) {
+        length = 2;
+        cp = c & 0x1FU;
+    } else if ((c & 0xF0U) == 0xE0U) {
+        length = 3;
+        cp = c & 0x0FU;
+    } else if ((c & 0xF8U) == 0xF0U) {
+        length = 4;
+        cp = c & 0x07U;
+    } else {
+        ++i;
+        return replacement_character;
+    }
+    if (i + length > s.size()) {
+        ++i;
+        return replacement_character;
+    }
+    for (std::size_t k = 1; k < length; ++k) {
+        const std::uint8_t cc = byte(i + k);
+        if ((cc & 0xC0U) != 0x80U) {
+            ++i;
+            return replacement_character;
+        }
+        cp = (cp << 6U) | (cc & 0x3FU);
+    }
+    i += length;
+    const bool overlong = (length == 2 && cp < 0x80U) || (length == 3 && cp < 0x800U) || (length == 4 && cp < 0x10000U);
+    if (overlong || cp > 0x10FFFFU || (cp >= 0xD800U && cp <= 0xDFFFU)) {
+        return replacement_character;
+    }
+    return cp;
+}
+
+void PushUnit(std::vector<std::byte>& out, std::uint32_t unit, bool big_endian)
+{
+    const auto hi = static_cast<std::byte>(unit >> 8U);
+    const auto lo = static_cast<std::byte>(unit & 0xFFU);
+    out.push_back(big_endian ? hi : lo);
+    out.push_back(big_endian ? lo : hi);
+}
+
+} // namespace
+
+std::vector<std::byte> EncodeText(std::string_view utf8, TextEncoding encoding)
+{
+    std::vector<std::byte> out;
+    out.reserve(utf8.size() + 3U);
+    if (encoding == TextEncoding::Bom) {
+        out.insert(out.end(), {std::byte{0xEF}, std::byte{0xBB}, std::byte{0xBF}});
+        encoding = TextEncoding::Utf8;
+    }
+    for (std::size_t i = 0; i < utf8.size();) {
+        const std::uint32_t cp = NextCodePoint(utf8, i);
+        switch (encoding) {
+        case TextEncoding::Latin1:
+            out.push_back(static_cast<std::byte>(cp <= 0xFFU ? cp : '?'));
+            break;
+        case TextEncoding::Utf8: {
+            std::string s;
+            AppendUtf8(s, cp);
+            for (const char ch : s) {
+                out.push_back(static_cast<std::byte>(ch));
+            }
+            break;
+        }
+        case TextEncoding::Utf16Le:
+        case TextEncoding::Utf16Be: {
+            const bool be = encoding == TextEncoding::Utf16Be;
+            if (cp >= 0x10000U) {
+                const std::uint32_t v = cp - 0x10000U;
+                PushUnit(out, 0xD800U + (v >> 10U), be);
+                PushUnit(out, 0xDC00U + (v & 0x3FFU), be);
+            } else {
+                PushUnit(out, cp, be);
+            }
+            break;
+        }
+        case TextEncoding::Bom:
+            break;
+        }
+    }
+    return out;
+}
+
+std::size_t TruncatedLength(std::span<const std::byte> encoded, std::size_t max_bytes, TextEncoding encoding) noexcept
+{
+    if (encoded.size() <= max_bytes) {
+        return encoded.size();
+    }
+    std::size_t n = max_bytes;
+    switch (encoding) {
+    case TextEncoding::Latin1:
+        return n;
+    case TextEncoding::Utf8:
+    case TextEncoding::Bom:
+        // Back off over continuation bytes of a split sequence.
+        while (n > 0 && (static_cast<std::uint8_t>(encoded[n]) & 0xC0U) == 0x80U) {
+            --n;
+        }
+        return n;
+    case TextEncoding::Utf16Le:
+    case TextEncoding::Utf16Be: {
+        n &= ~std::size_t{1};
+        if (n >= 2) {
+            const bool be = encoding == TextEncoding::Utf16Be;
+            const auto unit = static_cast<std::uint32_t>(
+                be ? (static_cast<std::uint8_t>(encoded[n - 2]) << 8U) | static_cast<std::uint8_t>(encoded[n - 1])
+                   : (static_cast<std::uint8_t>(encoded[n - 1]) << 8U) | static_cast<std::uint8_t>(encoded[n - 2]));
+            if (unit >= 0xD800U && unit <= 0xDBFFU) {
+                n -= 2; // do not keep a lone high surrogate
+            }
+        }
+        return n;
+    }
+    }
+    return n;
+}
+
+} // namespace mdf::detail

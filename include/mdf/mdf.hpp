@@ -11,3 +11,4 @@
 #include <mdf/sample_reader.hpp>
 #include <mdf/types.hpp>
 #include <mdf/version.hpp>
+#include <mdf/writer.hpp>

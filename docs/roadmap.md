@@ -9,9 +9,9 @@ updated (status, commit, notes). Acceptance criteria are written so a reviewer c
 | 2 | Foundation: I/O, byte order, bit fields, errors, logging | done | `4b98856` |
 | 3 | MDF4 parser → model → public metadata API, `mdfdump` | done | `02d2805` |
 | 4 | MDF4 data: DT/DL/SD/VLSD, invalidation, range + streaming reads, conversions | done | `3996ad4` |
-| 5 | Compression: DZ/HL decode (all zip types), LRU cache | done | "Add compressed data (DZ/HL) and block cache" |
-| 6 | MDF4 writer (uncompressed, then compressed), round-trip tests | next | |
-| 7 | MDF3 parser, data, conversions, MDF3 writer | planned | |
+| 5 | Compression: DZ/HL decode (all zip types), LRU cache | done | `c44e21a` |
+| 6 | MDF4 writer (uncompressed, then compressed), round-trip tests | done | "Add MDF4 writer" |
+| 7 | MDF3 parser, data, conversions, MDF3 writer | next | |
 | 8 | Unsorted data (both versions) | planned | |
 | 9 | Time-range selection, performance tuning, benchmarks, docs (README, Doxygen) | planned | |
 
@@ -195,15 +195,59 @@ Acceptance (verified):
 
 Not yet verified: interoperability with DZ files written by other tools. No such file is
 available; a file written by e.g. asammdf or CANape would close this gap.
-## 6 — MDF4 writer (next)
+## 6 — MDF4 writer (done)
 
-Acceptance:
-- [ ] Round trip: write every data type × compression setting, read back, compare raw,
-      physical and text values
-- [ ] The default output version is 4.10; using ZStd/LZ4 raises it to 4.30
-- [ ] Output opens in an independent tool (e.g. asammdf) — manual check, documented in the PR
+Delivered:
+- Public `mdf::Writer`, `ChannelGroupWriter`, `WriterOptions`, `Compression`, `ChannelSpec` and
+  `ConversionSpec` (`include/mdf/writer.hpp`, decision D20).
+- `detail::WriterImpl` / `WriterGroup` / `BlockStream` (`src/detail/mdf4/writer.*`) and
+  `detail::FileSink` (`src/detail/io/file_sink.*`).
+- Text encoding from UTF-8 into Latin-1, UTF-16 LE/BE and BOM form (`util/text`).
+- `examples/mdfgen` writes synthetic files, for benchmarks and interoperability checks.
+- 25 new tests (204 in total).
 
-## 7 — MDF3
+Acceptance (verified):
+- [x] Round trip for every data type × compression setting (none, Deflate, Deflate without
+      transposition, ZStd, LZ4). Covered:
+      - Integers of 8/12/16/64 bits LE/BE, including int64 min and uint64 > 2^63.
+      - float16/32/64.
+      - Fixed-length Latin-1/UTF-8/UTF-16 BE strings, and VLSD UTF-8/UTF-16 LE strings
+        (sample and hold).
+      - Fixed and VLSD byte arrays, a virtual channel, and invalidation bits.
+
+      Each is read back as raw, physical, text, bytes and invalid flags. The 997-byte block size
+      forces DL/HL lists for both records and signal data.
+- [x] Conversions round-trip: linear, rational, algebraic, both table types, range→value,
+      value→text, range→text, text→value, text→text
+- [x] Default output version 4.10; ZStd/LZ4 → 4.30. An explicit version that is too old, MDF 3
+      (milestone 7), or a block size of 0 is rejected before the file is created.
+- [x] Metadata round-trips: start time (ns, local flag, time zone), comment and
+      author/department/project/subject/custom properties (XML-escaped), FH entry with the tool
+      version, group name and comment, channel unit, comment and precision
+- [x] Saturation and rounding, text truncation at character boundaries, incompressible
+      blocks stored as plain DT, several channel groups written interleaved
+- [x] Lifecycle: misuse errors; the destructor finalizes; cancellation via
+      `WriterOptions::stop` leaves the file marked `UnFinMF ` and the destructor does not retry
+- [x] Memory stays bounded. 268M records (3.5 GiB of records) written with `mdfgen` in release
+      mode:
+
+      | Compression | Peak private memory | Throughput | File size |
+      |---|---|---|---|
+      | None | 6 MiB | 99 MiB/s | 3.5 GiB |
+      | ZStd | 15 MiB | 143 MiB/s | 9.3 MiB |
+
+      Reading them back with `mdfdump --scan` runs at 408 and 354 MiB/s.
+- [x] Tests pass on MSVC (static, shared, release), GCC 15, and GCC 15 with ASan/UBSan;
+      clang-tidy is clean
+- [ ] Output opens in an independent tool (e.g. asammdf). **Not verified yet**: no such tool
+      is available here. To check it, create a file with `mdfgen --text --compression zstd
+      out.mf4` and open it in asammdf, CANape or another MDF viewer.
+
+Not in v1 (decision D20): source information (SI), attachments, events, MDF3 output
+(milestone 7), appending to existing files, nested scale conversions and bitfield text in
+`ConversionSpec`.
+
+## 7 — MDF3 (next)
 
 Acceptance:
 - [ ] Parse and write MDF 3.3 files, including the default byte order from the ID block,

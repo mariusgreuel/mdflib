@@ -202,3 +202,34 @@ An invalid formula is logged once, and its values evaluate to NaN.
 - **Validation of decompressed data:** the output must be exactly `dz_org_data_length` bytes;
   any mismatch, corruption or truncation is `errc::DecompressionError`, carrying the DZ block
   offset.
+
+### D20 — MDF4 writer design
+- **Streaming:** records are buffered per channel group and written as data blocks of
+  `WriterOptions::blockSize` bytes (default 4 MiB). A record is never split across blocks.
+  Metadata is written by `Finalize()`, children before parents, so every link is known when a
+  block is written. Only the HD and ID blocks are patched afterwards. Memory is bounded by
+  the block size per channel group and per VLSD channel.
+- **Groups:** each channel group gets its own data group, so the output is always sorted.
+  Groups may be written interleaved.
+- **Finalization state:** the file is created as `UnFinMF `, with custom flag 0x0001 meaning
+  "mdflib: metadata not written". Only a successful `Finalize()` writes `MDF     `.
+  - The destructor finalizes, but never throws; errors are logged.
+  - After an I/O error or cancellation the writer refuses further calls, and the destructor
+    does not retry.
+- **Compression:** applied per block. Record blocks are transposed by the record length if
+  `Compression::transpose` is set. Signal data is never transposed.
+  - A block whose compressed form plus 24 bytes is not smaller is stored plain, as the spec
+    recommends.
+  - Lists that contain DZ blocks get an HL block.
+- **Version:** 4.10 by default; 4.30 if ZStd/LZ4 is used. An explicit version must be at least
+  the one the compression needs: 4.10 for Deflate, 4.30 for ZStd/LZ4.
+- **Values:** the writer stores raw values and never applies conversions.
+  - Values persist between records ("sample and hold"), including VLSD values. Each record
+    still gets its own copy of the VLSD value in the signal data, so offsets increase strictly.
+  - Numbers are rounded to nearest and saturated to the channel's range.
+  - Text is given as UTF-8 and converted to the channel's encoding. Fixed-length fields are
+    truncated at a character boundary and NUL-padded.
+- **Layout:** channels are byte-aligned in the order they are added. VLSD offsets are 64-bit.
+  Invalidation bits are numbered in order.
+- **Scope of v1:** no SI, AT or EV blocks; `ConversionSpec` has no nested scale conversions or
+  bitfield text.

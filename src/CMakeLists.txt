@@ -20,6 +20,7 @@ add_library(mdflib_obj OBJECT
     api/groups.cpp
     api/sample_reader.cpp
     api/types.cpp
+    api/writer.cpp
     detail/codec/codec.cpp
     detail/conv/converter.cpp
     detail/conv/formula.cpp
@@ -31,10 +32,12 @@ add_library(mdflib_obj OBJECT
     detail/file_impl.cpp
     detail/id_block.cpp
     detail/io/buffered_file.cpp
+    detail/io/file_sink.cpp
     detail/io/file_source.cpp
     detail/io/mapped_file.cpp
     detail/mdf4/block.cpp
     detail/mdf4/parser.cpp
+    detail/mdf4/writer.cpp
     detail/util/text.cpp
 )
 
