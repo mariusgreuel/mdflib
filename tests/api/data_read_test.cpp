@@ -267,6 +267,40 @@ TEST_P(DataReadTest, SampleReaderStreamsChunks)
     EXPECT_THROW((void)reader.Raw(3), mdf::Error);
 }
 
+TEST_P(DataReadTest, SampleReaderSeeksToScatteredSamples)
+{
+    const auto group = m_mdf.DataGroup(0).ChannelGroup(0);
+    mdf::SampleReader reader(group, {Ch("time"), Ch("s32")}, {0, 2}, 4);
+    const auto all = Ch("s32").ReadPhysical();
+
+    std::vector<double> s32;
+    for (std::uint64_t i = 1; i < n_records; i += 3) { // 1, 4, 7: across DT blocks
+        reader.Seek({i, 1});
+        ASSERT_TRUE(reader.Next());
+        EXPECT_EQ(reader.ChunkFirstSample(), i);
+        ASSERT_EQ(reader.ChunkSampleCount(), 1U);
+        s32.push_back(reader.Physical(1)[0]);
+        EXPECT_FALSE(reader.Next()) << "the seek range is exhausted";
+    }
+    EXPECT_EQ(s32, (std::vector<double>{all[1], all[4], all[7]}));
+
+    reader.Seek({8, 100}); // clipped
+    ASSERT_TRUE(reader.Next());
+    EXPECT_EQ(reader.ChunkSampleCount(), 2U);
+    reader.Seek({n_records, 1});
+    EXPECT_FALSE(reader.Next());
+}
+
+TEST_P(DataReadTest, ChannelIndexIsThePositionInTheGroup)
+{
+    const auto group = m_mdf.DataGroup(0).ChannelGroup(0);
+    for (std::size_t i = 0; i < group.ChannelCount(); ++i) {
+        EXPECT_EQ(group.Channel(i).Index(), i);
+    }
+    ASSERT_TRUE(group.Master().has_value());
+    EXPECT_EQ(group.Channel(group.Master()->Index()).Name(), "time");
+}
+
 TEST_P(DataReadTest, SampleReaderRejectsInvalidChannels)
 {
     const auto group = m_mdf.DataGroup(0).ChannelGroup(0);

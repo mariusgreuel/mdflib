@@ -183,6 +183,33 @@ TEST_P(UnsortedMdf4, RangeReadsAndStreaming)
     EXPECT_EQ(log.CountAtLeast(mdf::Severity::Warning), 0U);
 }
 
+TEST_P(UnsortedMdf4, SampleReaderSeeksForwardAndBackward)
+{
+    const auto [id_size, io_mode] = GetParam();
+    const TempFile file(BuildMdf4(id_size).bytes);
+    const auto f = mdf::File::Open(file.Path(), {.ioMode = io_mode});
+    const auto group = f.DataGroup(0).ChannelGroup(1);
+    const auto value = *group.FindChannel("value");
+    const auto all = value.ReadPhysical();
+    ASSERT_EQ(all.size(), n_a);
+
+    // Forward across index entries, then backward to earlier entries and within one.
+    mdf::SampleReader reader(group, {value}, {0, 1}, 5);
+    for (const mdf::SampleRange range : {mdf::SampleRange{10, 3}, {1500, 4}, {2990, 20}, {1030, 2}, {5, 3},
+                                         {1023, 3}, {1022, 1}}) {
+        reader.Seek(range);
+        std::uint64_t next = range.first;
+        while (reader.Next()) {
+            ASSERT_EQ(reader.ChunkFirstSample(), next);
+            for (std::size_t k = 0; k < reader.ChunkSampleCount(); ++k) {
+                ASSERT_EQ(reader.Physical(0)[k], all[next + k]) << range.first << '+' << next - range.first + k;
+            }
+            next += reader.ChunkSampleCount();
+        }
+        EXPECT_EQ(next, std::min<std::uint64_t>(range.first + range.count, n_a)) << range.first;
+    }
+}
+
 INSTANTIATE_TEST_SUITE_P(, UnsortedMdf4,
                          testing::Combine(testing::Values<std::uint8_t>(1, 2, 4, 8),
                                           testing::Values(mdf::IoMode::MemoryMapped, mdf::IoMode::Buffered)));

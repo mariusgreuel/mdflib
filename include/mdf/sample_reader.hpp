@@ -45,6 +45,14 @@ public:
     SampleReader& operator=(const SampleReader&) = delete;
     ~SampleReader();
 
+    /// Continues with `range` (clipped to the available samples) instead of the
+    /// rest of the current range; the next call to Next() decodes its first
+    /// chunk. The data blocks stay resolved, so this is the cheap way to read
+    /// scattered samples, e.g. every n-th one for a preview. Call Next() before
+    /// using the chunk accessors: until then they still describe the chunk
+    /// decoded before the seek.
+    void Seek(SampleRange range);
+
     /// Decodes the next chunk. Returns false when the range is exhausted.
     /// Throws mdf::OperationCancelled if cancellation was requested.
     [[nodiscard]] bool Next(std::stop_token stop = {});

@@ -77,6 +77,10 @@ DataType Channel::DataType() const noexcept
 {
     return m_ch->dataType;
 }
+std::size_t Channel::Index() const noexcept
+{
+    return static_cast<std::size_t>(m_ch - m_cg->channels.data());
+}
 
 bool Channel::IsMaster() const noexcept
 {

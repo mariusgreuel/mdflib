@@ -114,7 +114,10 @@ while (reader.Next(stop.get_token())) {
 
 `SampleReader` decodes each record once and keeps memory bounded by the chunk size, so files
 larger than RAM can be processed. Every long-running call takes an optional `std::stop_token`
-and throws `mdf::OperationCancelled` when a stop is requested.
+and throws `mdf::OperationCancelled` when a stop is requested. `reader.Seek(range)` continues
+with another range without resolving the data blocks again, which makes scattered reads (e.g.
+every n-th sample for a preview) cheap. `Channel::Index()` is the channel's position in its
+channel group.
 
 ### Writing
 

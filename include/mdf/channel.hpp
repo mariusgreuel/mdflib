@@ -56,6 +56,8 @@ public:
     [[nodiscard]] ChannelType Type() const noexcept;
     [[nodiscard]] mdf::SyncType SyncType() const noexcept;
     [[nodiscard]] mdf::DataType DataType() const noexcept;
+    /// Position in the channel group: ChannelGroup::Channel(Index()) is this channel.
+    [[nodiscard]] std::size_t Index() const noexcept;
     [[nodiscard]] bool IsMaster() const noexcept; ///< master or virtual master
     /// True if raw values are numbers (integer, floating-point or virtual).
     [[nodiscard]] bool IsNumeric() const noexcept;

@@ -108,8 +108,9 @@ builds. Version: generated `mdf/version.hpp` (`mdf::version_*`, `mdf::LibraryVer
     data/invalidation bytes, channels, `Master()`, `FindChannel()`, `Source()`.
 - `mdf/channel.hpp`:
   - `Channel`: name, `Unit()` (falls back to the conversion's unit), comment, type, sync
-    type, data type, `IsMaster()`, byte/bit offset, bit count, flags, invalidation bit,
-    precision, value range, limits, `Conversion()`, `Source()`.
+    type, data type, `Index()` (position in the channel group), `IsMaster()`, byte/bit
+    offset, bit count, flags, invalidation bit, precision, value range, limits,
+    `Conversion()`, `Source()`.
   - `SourceInfo`: name, path, comment, type, bus type, simulated.
 - `mdf/conversion.hpp`: `Conversion`: type, name, unit, comment, precision, physical range,
   `Values()`, `BitMasks()`, references (`ReferenceText(i)` / `ReferenceConversion(i)`),
@@ -120,7 +121,8 @@ builds. Version: generated `mdf/version.hpp` (`mdf::version_*`, `mdf::LibraryVer
   `ReadPhysical`, `ReadText`, `ReadBytes`, `ReadInvalid`, `ReadRawInto(span<double|int64_t|uint64_t>)`,
   `ReadPhysicalInto(span<double>)`. Each takes `(SampleRange, std::stop_token)`.
 - `mdf/sample_reader.hpp`: `SampleReader(group, channels, range, chunk_size)`, then
-  `Next(stop)`, `ChunkFirstSample()`, `ChunkSampleCount()`, `Raw(i)`, `Physical(i)`, `Invalid(i)`.
+  `Next(stop)`, `Seek(range)` (continue with another range; call `Next()` afterwards),
+  `ChunkFirstSample()`, `ChunkSampleCount()`, `Raw(i)`, `Physical(i)`, `Invalid(i)`.
   Numeric channels of one group only. Pimpl, move-only.
 
 Handle design: `DataGroup`, `Channel`, etc. are copyable, non-owning views holding pointers

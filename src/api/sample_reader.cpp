@@ -26,8 +26,7 @@ struct SampleReaderImpl
 
     SampleReaderImpl(const Access::ChannelParts& group, std::span<const mdf::Channel> channels, SampleRange range,
                      std::size_t chunk_size)
-        : diagnostics(group.file->logger),
-          reader(*group.file, *group.dg, *group.cg, diagnostics, std::stop_token{}),
+        : diagnostics(group.file->logger), reader(*group.file, *group.dg, *group.cg, diagnostics, std::stop_token{}),
           next(range.first), end(range.first + reader.ClipCount(range.first, range.count)),
           chunk(std::max<std::size_t>(chunk_size, 1U))
     {
@@ -47,6 +46,12 @@ struct SampleReaderImpl
             Converter converter(parts.file->model, parts.ch->conversion, decoder.IsInteger(), diagnostics);
             entries.push_back({std::move(decoder), std::move(converter), {}, {}, {}});
         }
+    }
+
+    void Seek(SampleRange range)
+    {
+        next = range.first;
+        end = range.first + reader.ClipCount(range.first, range.count);
     }
 
     bool Next(const std::stop_token& stop)
@@ -131,6 +136,11 @@ SampleReader& SampleReader::operator=(SampleReader&& other) noexcept
 SampleReader::~SampleReader()
 {
     delete m_impl;
+}
+
+void SampleReader::Seek(SampleRange range)
+{
+    m_impl->Seek(range);
 }
 
 bool SampleReader::Next(std::stop_token stop)
