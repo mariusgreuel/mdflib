@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 // MDF 4 writer: round trips through the reader for every data type and
 // compression setting, metadata, validation and error handling.
 

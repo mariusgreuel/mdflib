@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 #pragma once
 
 // Thread-safe LRU cache for decompressed data blocks, shared by all readers of

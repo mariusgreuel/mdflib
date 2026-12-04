@@ -1,7 +1,7 @@
 # mdflib Core Requirements
 
 * Implement a MDF library called mdflib for reading and writing MDF 3.x and 4.x files
-* Read specification `MDF-Specification-3.3.1.md` and `ASAM\_MDF\_File-Format-Specification\_BS\_V4-3-0.md`
+* Read specification `mdf-file-format-specification-3.3.1` and `mdf-file-format-specification-4.3.0.md`
 * Use C++ 20, CMake
 * Use C++ libraries for XML and compression
 * Support both Windows, Linux, macOS, fallback to C++ standard library only

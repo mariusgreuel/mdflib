@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 #pragma once
 
 // Compression for DZ blocks (ASAM MDF 4.3 section 6.37): Deflate (zlib

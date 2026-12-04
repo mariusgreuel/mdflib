@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 // Buffered FileSource using only the C++ standard library (portable fallback
 // when memory mapping is unavailable or not wanted).
 

@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 #pragma once
 
 // Conversion of MDF string encodings to UTF-8.

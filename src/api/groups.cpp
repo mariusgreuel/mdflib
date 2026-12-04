@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 #include <mdf/data_group.hpp>
 #include <mdf/error.hpp>
 

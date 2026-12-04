@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 #include "detail/conv/converter.hpp"
 
 #include <mdf/error.hpp>

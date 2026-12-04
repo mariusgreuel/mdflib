@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 // mdfdump - prints the structure and metadata of an MDF file.
 //
 // Usage: mdfdump [--verbose] [--buffered] [--values N] [--scan] <file>

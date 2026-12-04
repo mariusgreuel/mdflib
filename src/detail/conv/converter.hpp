@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 #pragma once
 
 // Evaluation of conversion rules (MDF 4 CCBLOCK semantics, ASAM MDF 4.3

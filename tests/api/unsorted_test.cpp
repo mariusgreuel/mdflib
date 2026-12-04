@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 // Unsorted data groups (MDF 4 with 1/2/4/8-byte record IDs and VLSD channel
 // groups, MDF 3 with one or two record IDs): range reads, streaming,
 // cancellation and damaged data.

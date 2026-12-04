@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 #pragma once
 
 // Decoding of a channel's value from a record (ASAM MDF 4.3 section 6.26.5).

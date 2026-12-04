@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 // Reading compressed data (DZ / HL blocks) end to end. The data is compressed
 // with detail::Compress, so these tests live with the internal unit tests.
 

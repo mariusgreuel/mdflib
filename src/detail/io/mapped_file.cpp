@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 // Memory-mapped FileSource for Windows and POSIX.
 //
 // The whole file is mapped read-only. Pages are loaded on demand by the OS,

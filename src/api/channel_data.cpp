@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 // Data access of mdf::Channel.
 
 #include <mdf/channel.hpp>

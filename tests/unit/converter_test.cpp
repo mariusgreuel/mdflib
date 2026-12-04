@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 // Conversion semantics per ASAM MDF 4.3 section 6.17.
 
 #include "detail/conv/converter.hpp"

@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 // ChannelGroup::FindSampleRange with monotonic, plateaued, virtual and
 // non-monotonic masters.
 

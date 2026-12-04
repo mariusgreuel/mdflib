@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 #pragma once
 
 // IEEE 754 binary16 (half precision) conversion, used for MDF 4.2+ float

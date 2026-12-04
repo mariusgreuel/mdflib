@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 // mdfgen - writes a synthetic MDF 4 (or MDF 3.30) file with mdf::Writer (benchmarks,
 // interoperability checks).
 //

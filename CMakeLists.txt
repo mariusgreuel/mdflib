@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(mdflib
-    VERSION 0.1.0
+    VERSION 1.0.0
     DESCRIPTION "Library for reading and writing ASAM MDF 3.x and 4.x files"
     LANGUAGES C CXX)
 

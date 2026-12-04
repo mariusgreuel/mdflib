@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 // MDF 3.30 output of the writer (decision D21). The record building is shared
 // with MDF 4 (detail/mdf4/writer.cpp); this file holds the MDF 3 specifics:
 // channel restrictions, contiguous data blocks and the metadata blocks.

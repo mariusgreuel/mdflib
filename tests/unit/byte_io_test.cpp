@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 #include "detail/util/byte_reader.hpp"
 #include "detail/util/byte_writer.hpp"
 

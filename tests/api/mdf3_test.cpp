@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 // MDF 3: reading hand-built files (Mdf3Builder) through the public API, and
 // round trips through the MDF 3.30 writer.
 

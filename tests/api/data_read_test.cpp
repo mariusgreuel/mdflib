@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 // Reading channel data through the public API. Files are assembled with
 // Mdf4Builder; record bytes are written with the bit field helpers.
 

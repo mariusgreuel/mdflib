@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 #pragma once
 
 // Evaluator for algebraic conversion formulas (MDF 4 cc_type 3, MDF 3

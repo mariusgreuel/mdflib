@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 // The usage examples of README.md, compiled and run, so they stay correct.
 // Keep this file in sync when the README examples change.
 

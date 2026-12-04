@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 // Tests of the public metadata API. Files are assembled with the test-only
 // Mdf4Builder (header-only, no library internals are linked).
 

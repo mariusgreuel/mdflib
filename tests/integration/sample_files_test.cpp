@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 // Interoperability: files written by other tools (see tests/data/README.md).
 
 #include <mdf/mdf.hpp>

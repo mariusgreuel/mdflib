@@ -1,3 +1,8 @@
+//
+// Copyright (C) 2026 Marius Greuel
+// SPDX-License-Identifier: MIT
+//
+
 // Verifies that every vendored third-party library builds, links and works
 // on the target platform (incl. big-endian CI). Replaced by real codec tests
 // once mdf::detail::codec exists; kept as a cheap integration canary.
