@@ -33,19 +33,23 @@ struct ViewBuffer
     std::shared_ptr<const std::vector<std::byte>> pin;
 };
 
+struct ColumnData;
+
 class DataStream
 {
 public:
     struct Fragment
     {
         std::uint64_t fileOffset = 0;    ///< file position of the data (dz_data if compressed)
-        std::uint64_t size = 0;          ///< uncompressed bytes in this fragment
+        std::uint64_t size = 0;          ///< uncompressed bytes in this fragment (used part)
         std::uint64_t logicalOffset = 0; ///< position within the stream
         std::uint64_t compressedSize = 0;
         std::uint64_t blockOffset = 0; ///< DZ block position (cache key)
+        std::uint64_t originalSize = 0; ///< dz_org_data_length (may exceed `size`)
         std::uint32_t zipParameter = 0;
         std::uint8_t zipType = 0;
         bool compressed = false;
+        bool zero = false; ///< not stored: reads as zero bytes (NIL DI block)
     };
 
     DataStream() = default;
@@ -63,6 +67,18 @@ public:
     /// A contiguous file region without block structure (MDF 3 data block).
     /// The caller ensures that the region lies within the file.
     [[nodiscard]] static DataStream OpenRaw(const FileSource& source, std::uint64_t offset, std::uint64_t size);
+
+    /// True if `link` (a dg_data link, possibly guarded by a GD block) holds
+    /// column-oriented data: an LD block, a DV block or a DZ block replacing one.
+    [[nodiscard]] static bool IsColumnData(const FileSource& source, std::uint64_t link);
+
+    /// Column-oriented records of a sorted channel group (MDF 4.2): values
+    /// from the DV blocks of an LD chain (or a single DV block), invalidation
+    /// bytes from its DI blocks. A NIL DI block reads as all valid.
+    [[nodiscard]] static ColumnData OpenColumns(const FileSource& source, std::uint64_t link,
+                                                std::uint32_t data_bytes, std::uint32_t inval_bytes,
+                                                BlockCache* cache, const Diagnostics& diagnostics,
+                                                const std::stop_token& stop);
 
     [[nodiscard]] std::uint64_t Size() const noexcept { return m_size; }
     [[nodiscard]] std::span<const Fragment> Fragments() const noexcept { return m_fragments; }
@@ -88,6 +104,24 @@ private:
     std::vector<Fragment> m_fragments;
     std::uint64_t m_size = 0;
     bool m_compressed = false;
+};
+
+/// Per data block of an LD list: the first sample, and the raw master values
+/// of that sample (ld_time/angle/distance_values, as stored: INT64 or REAL
+/// bits; empty if absent).
+struct BlockHints
+{
+    std::vector<std::uint64_t> firstSample;
+    std::vector<std::uint64_t> time;
+    std::vector<std::uint64_t> angle;
+    std::vector<std::uint64_t> distance;
+};
+
+struct ColumnData
+{
+    DataStream values;       ///< records of cg_data_bytes
+    DataStream invalidation; ///< records of cg_inval_bytes (empty if 0)
+    BlockHints hints;
 };
 
 } // namespace mdf::detail

@@ -119,6 +119,31 @@ with another range without resolving the data blocks again, which makes scattere
 every n-th sample for a preview) cheap. `Channel::Index()` is the channel's position in its
 channel group.
 
+### Arrays, structures and column storage
+
+```cpp
+const auto map = file.FindChannel("map");             // a channel array (CA block)
+if (const auto array = map->Array()) {
+    // array->dimensions, e.g. {2, 3}; array->fixedAxes: physical axis points per dimension
+    const std::uint64_t indices[] = {1, 2};
+    const std::vector<double> values = map->Element(indices).ReadPhysical();  // map[1][2]
+}
+for (const auto& member : file.FindChannel("status")->Members()) {  // structure members
+    std::cout << member.Name() << ' ' << member.ReadRaw().size() << '\n';
+}
+```
+
+An array channel reads as its first element; `Element(k)` and `Element({i, j})` return a
+handle for any element, which reads and streams like a channel. Structure members are listed
+in their group after their parent. MDF 3 channel dependencies (CD blocks) appear as arrays
+whose elements are the referenced channels.
+
+Column-oriented files (MDF 4.2, LD/DV/DI blocks) read like row-oriented ones. Each channel
+group of a *logical group* reports the master of its main group (`ChannelGroup::MainGroup()`),
+and a `SampleReader` accepts channels from all groups of the logical group. Writing with
+`options.layout = mdf::DataLayout::Column` stores every channel in a group of its own, so
+reading one channel of a wide group reads only that channel's blocks.
+
 ### Writing
 
 ```cpp
@@ -146,9 +171,10 @@ Data is streamed to disk in blocks while records are appended; memory stays boun
 
 ### Tools
 
-- `mdfdump [--verbose] [--values N] [--scan] <file>` prints the structure, values, or streams
-  all numeric channels (throughput).
-- `mdfgen [--records N] [--compression ...] [--mdf3] <file>` writes a synthetic file.
+- `mdfdump [--verbose] [--values N] [--scan] [--read CHANNEL] <file>` prints the structure,
+  values, or streams all numeric channels (throughput); `--read` times reading one channel.
+- `mdfgen [--records N] [--compression ...] [--mdf3] [--columns] [--channels N] <file>` writes
+  a synthetic file, optionally column-oriented and with N extra channels.
 
 ### API documentation
 

@@ -12,7 +12,7 @@ relevant section; do not silently change existing ones — mark them *superseded
 | R2 | Writing scope (v1) | Create new **MDF 3.3** and **MDF 4.x** files, including **compressed** data (DZ/HL; Deflate, ZStd, LZ4, each with or without transposition). |
 | R3 | Writing — out of scope for v1 | Streaming append / unfinalized files; modifying existing files. The design must not preclude adding them later. |
 | R4 | Reading scope (v1) | Sorted **and unsorted** files. |
-| R5 | Reading — deferred | Column storage (MDF 4.2+), repair of unfinalized files, events (EV), attachments (AT), sample reduction (SR), bus logging. The parser must skip these gracefully and log what it skipped. |
+| R5 | Reading — deferred | Column storage (MDF 4.2+; implemented in milestone 10, D24), repair of unfinalized files, events (EV), attachments (AT), sample reduction (SR), bus logging. The parser must skip these gracefully and log what it skipped. |
 | R6 | Third-party libraries | git submodules: zlib-ng, zstd, lz4, pugixml, googletest. |
 | R7 | Cancellation token | `std::stop_token` (C++20). |
 | R8 | Data access API | Range reads (into `std::vector` or caller-provided `std::span`; raw, physical or text values) **plus** chunked streaming over the same engine; several channels of one channel group can be read in one pass. |
@@ -338,3 +338,60 @@ An invalid formula is logged once, and its values evaluate to NaN.
   - They are used by `SampleReader` and by the numeric range reads (`ReadRaw`, `ReadPhysical`,
     `Read*Into`).
   - The writer stores byte-aligned values directly too.
+
+### D24 — Data signals: logical groups, compositions and column storage
+- **Logical groups** (remote masters, `cg_cg_master`): groups stay as they are in the file, so
+  the DG/CG listing matches other tools. A group with a remote master links to its main group:
+  - `ChannelGroup::MainGroup()` returns the main group. `Master()` falls back to the main
+    group's master, and `FindSampleRange` searches through that master.
+  - `SampleReader` accepts channels from every group of the logical group. Each group gets its
+    own `GroupReader`; the chunks stay aligned because all groups have the same samples.
+  - The sample count of every group is the smallest `cg_cycle_count` in the logical group, with
+    a warning if they differ. A remote master link to a block that is not a CG, beyond EOF or
+    into a cycle is `InvalidLink` when the file is opened; a link to the group itself is ignored.
+- **Compositions** stay in the flat channel list of their group (`ChannelGroup::Channels()`), in
+  depth-first order: a structure or array channel, then its members. `Channel::Parent()` and
+  `Channel::Members()` give the tree. Code that only iterates channels keeps working, and every
+  member reads like an ordinary channel.
+- **Arrays** (CABLOCK; MDF 3 CDBLOCK): the array channel describes element 0. `Channel::Array()`
+  returns an `ArrayInfo` (type, storage, flags, dimensions, fixed axes as physical values),
+  `ElementCount()` the number of elements, and `Element(k)` / `Element({i, j, ...})` a handle for
+  one element (row-major order, the last dimension varies fastest).
+  - An element handle is a `Channel` with an element index (`ElementIndex()`). It reads, streams
+    in a `SampleReader` and reports `ByteOffset()` / `InvalidationBitPosition()` like a channel.
+    Its `Members()` carry the element, so the members of an array of structures are reached as
+    `s.Element(k).Members()`.
+  - CN template: the element offsets come from the spec 6.20 factors, for the inverse layout too.
+    Nested CA blocks (array of arrays) append their dimensions.
+  - CG template: element t is read from the records with ID `cg_record_id + t`; DG template from
+    `ca_data[t]`. Each element has its own cycle count (`ca_cycle_count`). Template storage is
+    only allowed for direct children of a channel group (spec); otherwise the array is ignored
+    with a warning.
+  - MDF 3 CD blocks map to `ArrayStorage::ChannelReferences`: `Element(k)` returns the
+    referenced channel itself.
+  - Axis, input, output and comparison quantities are resolved to channels where they exist;
+    `AxisChannels()` exposes the axes. Dynamic array sizes use the maximum size (deferred).
+- **Column storage** (LD/DV/DI): `DataStream::OpenColumns` turns an LD chain or a single DV
+  block into two streams, values and invalidation bytes. `GroupReader` interleaves them into
+  ordinary records per chunk, so decoders, `SampleReader` and range reads are unchanged.
+  - NIL DI entries and lists without `ld_inval_data` read as all valid. A DV that is not a
+    multiple of the record size is clipped with a warning; NIL `ld_data` entries, LD in an
+    unsorted group, and DT blocks in an LD (or DV blocks in a DL) are `FormatError`.
+  - The LD time/angle/distance values narrow `FindSampleRange` to one block before the binary
+    search. Hints that are not non-decreasing are ignored.
+  - GD blocks are followed when their version is 4.30 or older; newer guarded data is skipped
+    with a warning.
+- **Sized channels:** MLSD (`cn_type` 5) values are the first *n* bytes of the field, VLSC
+  (`cn_type` 7) values the *n* bytes at the record's offset in the VD data (or the n-th record of
+  a VLSC channel group). *n* is the rounded physical value of the size channel, which may live in
+  another group of the logical group (`Channel::SizeChannel()`). Out-of-range sizes are clipped
+  (MLSD) or give an empty value (VLSC), each with one warning per read.
+- **Writer:** `WriterOptions::layout` / `AddChannelGroup(name, comment, DataLayout::Column)`.
+  The main group holds the master and virtual channels; every other channel gets a DG/CG of its
+  own with a remote master, sharing the acquisition name and comment. Data is LD → DV (+ DI only
+  for blocks with invalid values, NIL otherwise), cut at the same records, with time hints if
+  there is a time master, and DZ when compression pays off. Column layout requires MDF 4.20
+  (the default version is raised to 4.20).
+- **Deferred:** CL/CV/CU/DS (dynamic data), dynamic array sizes, sample reduction,
+  synchronization channels, VAX floats, custom compression. The parser logs each once at
+  `info` level.

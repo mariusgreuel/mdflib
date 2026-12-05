@@ -12,7 +12,11 @@
 #include "detail/model/model.hpp"
 #include "detail/util/cancellation.hpp"
 
+#include <algorithm>
+#include <bit>
 #include <cmath>
+#include <iterator>
+#include <vector>
 #include <format>
 
 namespace mdf {
@@ -36,9 +40,10 @@ std::uint8_t DataGroup::RecordIdSize() const noexcept
 
 bool DataGroup::IsSorted() const noexcept
 {
-    // Several channel groups (including VLSD groups) share one data block only
-    // when records are distinguished by record IDs, i.e. unsorted.
-    return m_dg->channelGroups.size() <= 1;
+    // Several channel groups (including VLSD groups) or CG-template array
+    // elements share one data block only when records are distinguished by
+    // record IDs, i.e. unsorted.
+    return !m_dg->IsUnsorted();
 }
 
 std::size_t DataGroup::ChannelGroupCount() const noexcept
@@ -129,10 +134,22 @@ std::vector<Channel> ChannelGroup::Channels() const
 
 std::optional<Channel> ChannelGroup::Master() const noexcept
 {
-    if (m_cg->master == detail::model::no_index) {
+    if (m_cg->master != detail::model::no_index) {
+        return Access::Make<mdf::Channel>(m_file, m_dg, m_cg, &m_cg->channels[m_cg->master]);
+    }
+    if (const auto main = MainGroup()) {
+        return main->Master();
+    }
+    return std::nullopt;
+}
+
+std::optional<ChannelGroup> ChannelGroup::MainGroup() const noexcept
+{
+    if (m_cg->mainCg == detail::model::no_index) {
         return std::nullopt;
     }
-    return Access::Make<mdf::Channel>(m_file, m_dg, m_cg, &m_cg->channels[m_cg->master]);
+    const auto& dg = m_file->model.dataGroups[m_cg->mainDg];
+    return Access::Make<mdf::ChannelGroup>(m_file, &dg, &dg.channelGroups[m_cg->mainCg]);
 }
 
 std::optional<Channel> ChannelGroup::FindChannel(std::string_view name) const noexcept
@@ -159,26 +176,77 @@ std::optional<SourceInfo> ChannelGroup::Source() const noexcept
 
 namespace mdf {
 
+namespace {
+
+struct BlockValue
+{
+    std::uint64_t first;
+    double value;
+};
+
+/// Physical master values at the start of each LD data block (spec 6.36:
+/// ld_time/angle/distance_values); empty if not available or not usable.
+std::vector<BlockValue> BlockValues(const detail::ChannelReader& reader, std::uint64_t n)
+{
+    std::vector<BlockValue> result;
+    const auto* hints = reader.Group().Hints();
+    if (hints == nullptr) {
+        return result;
+    }
+    const auto sync = reader.Model().syncType;
+    const auto& raw = sync == SyncType::Time ? hints->time : sync == SyncType::Angle ? hints->angle
+                    : sync == SyncType::Distance ? hints->distance : hints->firstSample;
+    if (&raw == &hints->firstSample || raw.size() != hints->firstSample.size()) {
+        return result;
+    }
+    const auto& decoder = reader.Decoder();
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+        if (hints->firstSample[i] >= n) {
+            break;
+        }
+        double value = 0;
+        if (decoder.Class() == detail::ValueClass::Float) {
+            value = std::bit_cast<double>(raw[i]);
+        } else {
+            value = static_cast<double>(std::bit_cast<std::int64_t>(raw[i]));
+            if (decoder.Class() == detail::ValueClass::Index) {
+                value *= decoder.IndexScale();
+            }
+        }
+        value = reader.Conversion().ToDouble(value);
+        if (std::isnan(value) || (!result.empty() && value < result.back().value)) {
+            return {}; // not usable for a binary search
+        }
+        result.push_back({hints->firstSample[i], value});
+    }
+    return result;
+}
+
+} // namespace
+
 SampleRange ChannelGroup::FindSampleRange(double begin, double end, std::stop_token stop) const
 {
     if (std::isnan(begin) || std::isnan(end)) {
         throw Error(errc::InvalidArgument, "time range bounds must not be NaN");
     }
-    if (m_cg->master == detail::model::no_index) {
+    const auto master_handle = Master();
+    if (!master_handle) {
         throw Error(errc::InvalidArgument, "channel group has no master channel", m_cg->fileOffset);
     }
-    const auto& master = m_cg->channels[m_cg->master];
-    const detail::ChannelReader reader(*m_file, *m_dg, *m_cg, master, stop);
+    const auto parts = Access::Parts(*master_handle);
+    const auto& master = *parts.ch;
+    const detail::ChannelReader reader(*m_file, *parts.dg, *parts.cg, master, stop);
     const auto& decoder = reader.Decoder();
     if (!decoder.IsNumeric()) {
         throw Error(errc::InvalidArgument, std::format("master channel '{}' is not numeric", master.name),
                     master.fileOffset);
     }
     const auto& group = reader.Group();
-    const std::uint64_t n = group.SampleCount();
+    const std::uint64_t n = std::min(group.SampleCount(), m_cg->sampleLimit);
     if (n == 0) {
         return {0, 0};
     }
+    const auto hints = BlockValues(reader, n);
 
     detail::ViewBuffer scratch;
     const auto value = [&](std::uint64_t i) {
@@ -197,6 +265,26 @@ SampleRange ChannelGroup::FindSampleRange(double begin, double end, std::stop_to
         std::uint64_t hi = n;
         double below = first_value;
         double above = last_value;
+        // LD block hints: start in the block whose first value is below x.
+        if (!hints.empty()) {
+            const auto it = std::lower_bound(hints.begin(), hints.end(), x,
+                                             [](const BlockValue& b, double v) { return b.value < v; });
+            if (it == hints.begin()) {
+                hi = 0;
+                above = it->value;
+            } else {
+                const auto prev = std::prev(it);
+                lo = prev->first + 1U;
+                below = prev->value;
+                if (it != hints.end()) {
+                    hi = std::min(hi, it->first);
+                    above = it->value;
+                }
+            }
+            if (lo > hi) {
+                monotonic = false;
+            }
+        }
         while (monotonic && lo < hi) {
             const std::uint64_t mid = lo + (hi - lo) / 2U;
             const double v = value(mid);

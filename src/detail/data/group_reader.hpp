@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <vector>
@@ -34,16 +35,29 @@ struct FileImpl;
 [[nodiscard]] DataStream OpenRawData(const FileSource& source, const model::DataGroup& dg,
                                      const Diagnostics& diagnostics);
 
+/// Selects other records with the layout of a channel group: the elements of
+/// CG/DG-template arrays.
+struct RecordSelector
+{
+    std::optional<std::uint64_t> dataLink;      ///< DG template: the element's data link
+    std::optional<std::size_t> unsortedGroup;   ///< CG template: group index in the UnsortedIndex
+    std::optional<std::uint64_t> cycleCount;    ///< the element's cycle count
+};
+
 /// Not thread-safe (keeps a read position); create one per thread.
 class GroupReader
 {
 public:
     GroupReader() = default;
     /// For unsorted data groups the record index is built on first use
-    /// (cancellable). Throws errc::UnsupportedFeature for data storage that is
-    /// not supported (column storage, custom compression).
+    /// (cancellable). Column-oriented data (LD/DV/DI) is returned in the
+    /// usual record layout (values followed by invalidation bytes). Throws
+    /// errc::UnsupportedFeature for unsupported storage (custom compression).
     GroupReader(const FileImpl& file, const model::DataGroup& dg, const model::ChannelGroup& cg,
-                const Diagnostics& diagnostics, const std::stop_token& stop);
+                const Diagnostics& diagnostics, const std::stop_token& stop, const RecordSelector& selector = {});
+
+    /// LD block hints (column-oriented data only, otherwise null).
+    [[nodiscard]] const BlockHints* Hints() const noexcept { return m_columns ? &m_hints : nullptr; }
 
     /// Number of records available: cg_cycle_count, limited to the records
     /// actually present in the data blocks (a shortfall is logged).
@@ -69,7 +83,14 @@ public:
 private:
     static void CheckCancelled(const std::stop_token& stop);
 
-    DataStream m_data; ///< sorted data groups
+    DataStream m_data; ///< sorted data groups (column-oriented: the values)
+    DataStream m_inval; ///< column-oriented: the invalidation bytes
+    BlockHints m_hints;
+    bool m_columns = false;
+    std::size_t m_dataBytes = 0;
+    std::size_t m_invalBytes = 0;
+    mutable ViewBuffer m_valueBuffer;
+    mutable ViewBuffer m_invalBuffer;
     std::shared_ptr<const UnsortedIndex> m_index;
     std::size_t m_group = 0;
     mutable UnsortedIndex::Cursor m_cursor;
@@ -90,6 +111,11 @@ public:
     /// Throws errc::FormatError if the value is outside the signal data.
     [[nodiscard]] std::span<const std::byte> Value(std::uint64_t offset, std::uint64_t sample,
                                                    ViewBuffer& scratch) const;
+
+    /// VLSC: `size` bytes at `offset` of the VD data, or the n-th VL record of
+    /// a VLSC channel group. nullopt if the value lies outside the data.
+    [[nodiscard]] std::optional<std::span<const std::byte>> SizedValue(std::uint64_t offset, std::uint64_t sample,
+                                                                       std::uint64_t size, ViewBuffer& scratch) const;
 
 private:
     DataStream m_data;

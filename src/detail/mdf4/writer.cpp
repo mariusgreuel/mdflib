@@ -266,10 +266,104 @@ std::uint64_t BlockStream::WriteLink()
     return m_writer->WriteBlock("HL", hl_links, hl);
 }
 
+// --- ColumnStream ---------------------------------------------------------------
+
+ColumnStream::ColumnStream(WriterImpl& writer, std::uint32_t data_bytes, std::uint32_t inval_bytes)
+    : m_writer(&writer), m_dataBytes(data_bytes), m_invalBytes(inval_bytes)
+{}
+
+void ColumnStream::Append(std::span<const std::byte> values, std::span<const std::byte> inval, std::uint64_t hint)
+{
+    const std::size_t block_size = m_writer->Options().blockSize;
+    if (!m_values.empty() && m_values.size() + values.size() > block_size) {
+        Flush();
+    }
+    if (m_values.empty() && m_inval.empty()) {
+        m_bufferFirst = m_records;
+        m_bufferHint = hint;
+        m_values.reserve(std::min<std::size_t>(block_size, std::size_t{16} << 20U));
+    }
+    m_values.insert(m_values.end(), values.begin(), values.end());
+    m_inval.insert(m_inval.end(), inval.begin(), inval.end());
+    for (const auto b : inval) {
+        m_anyInvalid = m_anyInvalid || b != std::byte{0};
+    }
+    ++m_records;
+}
+
+void ColumnStream::Flush()
+{
+    if (m_records == m_bufferFirst) {
+        return;
+    }
+    Block block;
+    block.firstSample = m_bufferFirst;
+    block.hint = m_bufferHint;
+    const auto v = m_writer->WriteDataBlock("DV", m_values, m_dataBytes);
+    block.values = v.offset;
+    block.compressedValues = v.compressed;
+    if (m_anyInvalid) {
+        const auto i = m_writer->WriteDataBlock("DI", m_inval, m_invalBytes);
+        block.inval = i.offset;
+        block.compressedInval = i.compressed;
+    }
+    m_blocks.push_back(block);
+    m_values.clear();
+    m_inval.clear();
+    m_anyInvalid = false;
+    m_bufferFirst = m_records;
+}
+
+std::uint64_t ColumnStream::WriteLink(bool time_values)
+{
+    Flush();
+    if (m_blocks.empty()) {
+        return 0;
+    }
+    const bool inval = m_invalBytes != 0;
+    std::vector<std::uint64_t> links{0};
+    bool compressed_values = false;
+    bool compressed_inval = false;
+    for (const auto& b : m_blocks) {
+        links.push_back(b.values);
+        compressed_values = compressed_values || b.compressedValues;
+    }
+    if (inval) {
+        for (const auto& b : m_blocks) {
+            links.push_back(b.inval);
+            compressed_inval = compressed_inval || b.compressedInval;
+        }
+    }
+    std::uint8_t flags = time_values ? 0x02U : 0x00U; // bit 0 clear: sample offsets
+    std::uint8_t zip_info = 0;
+    std::uint8_t zip_info_inval = 0;
+    if (m_writer->FileVersion().number >= 430) {
+        flags |= 0x80U; // zip info valid
+        zip_info = compressed_values ? m_writer->ListZipType(m_dataBytes > 1) : 0xFFU;
+        zip_info_inval = compressed_inval ? m_writer->ListZipType(m_invalBytes > 1) : 0xFFU;
+    }
+    std::vector<std::byte> data;
+    ByteWriter w(data);
+    w.U8(flags);
+    w.U8(zip_info);
+    w.U8(zip_info_inval);
+    w.U8(inval ? 0x80U : 0x00U); // ld_flags_ext: invalid data present
+    w.U32(static_cast<std::uint32_t>(m_blocks.size()));
+    for (const auto& b : m_blocks) {
+        w.U64(b.firstSample);
+    }
+    if (time_values) {
+        for (const auto& b : m_blocks) {
+            w.U64(b.hint);
+        }
+    }
+    return m_writer->WriteBlock("LD", links, data);
+}
+
 // --- WriterGroup --------------------------------------------------------------
 
-WriterGroup::WriterGroup(WriterImpl& writer, std::string name, std::string comment)
-    : m_writer(&writer), m_name(std::move(name)), m_comment(std::move(comment))
+WriterGroup::WriterGroup(WriterImpl& writer, std::string name, std::string comment, DataLayout layout)
+    : m_writer(&writer), m_name(std::move(name)), m_comment(std::move(comment)), m_layout(layout)
 {}
 
 WriterChannel& WriterGroup::Channel(std::size_t index)
@@ -284,7 +378,7 @@ WriterChannel& WriterGroup::Channel(std::size_t index)
 std::size_t WriterGroup::AddChannel(const ChannelSpec& spec)
 {
     m_writer->CheckWritable();
-    if (m_data) {
+    if (m_data || !m_columns.empty()) {
         Invalid("channels must be added before the first record");
     }
     if (spec.name.empty()) {
@@ -421,10 +515,113 @@ std::size_t WriterGroup::AddChannel(const ChannelSpec& spec)
 
 void WriterGroup::StartRecords()
 {
-    if (!m_data) {
+    if (!m_data && m_columns.empty()) {
         const std::size_t record_size = m_dataBytes + (m_invalidationBits + 7U) / 8U;
         m_record.assign(record_size, std::byte{0});
-        m_data = std::make_unique<BlockStream>(*m_writer, "DT", record_size);
+        if (m_layout == DataLayout::Column) {
+            StartColumns();
+        } else {
+            m_data = std::make_unique<BlockStream>(*m_writer, "DT", record_size);
+        }
+    }
+}
+
+void WriterGroup::StartColumns()
+{
+    // Main column: master and virtual channels (at least one stored channel if
+    // there is one); every other channel gets a column of its own.
+    Column main;
+    std::vector<std::size_t> others;
+    std::uint32_t main_bytes = 0;
+    for (std::size_t i = 0; i < m_channels.size(); ++i) {
+        const auto& ch = m_channels[i];
+        const bool master = ch.spec.type == ChannelType::Master || ch.spec.type == ChannelType::VirtualMaster;
+        if (master || ch.isVirtual) {
+            main.channels.push_back(i);
+            main_bytes += static_cast<std::uint32_t>(ch.fieldSize);
+        } else {
+            others.push_back(i);
+        }
+    }
+    if (main_bytes == 0 && !others.empty()) {
+        main.channels.insert(main.channels.begin(), others.front());
+        others.erase(others.begin());
+    }
+    for (std::size_t i = 0; i < m_channels.size() && !m_timeMaster; ++i) {
+        const auto& spec = m_channels[i].spec;
+        if (spec.syncType == SyncType::Time &&
+            (spec.type == ChannelType::Master || spec.type == ChannelType::VirtualMaster)) {
+            m_timeMaster = i;
+        }
+    }
+    m_columns.push_back(std::move(main));
+    for (const auto i : others) {
+        Column column;
+        column.channels.push_back(i);
+        m_columns.push_back(std::move(column));
+    }
+    for (auto& column : m_columns) {
+        for (const auto i : column.channels) {
+            const auto& ch = m_channels[i];
+            column.byteOffsets.push_back(column.dataBytes);
+            column.dataBytes += static_cast<std::uint32_t>(ch.fieldSize);
+            column.invalidBits.push_back(ch.invalidationBit >= 0 ? static_cast<std::int32_t>(column.invalBits++) : -1);
+        }
+        const std::uint32_t inval_bytes = (column.invalBits + 7U) / 8U;
+        column.values.assign(column.dataBytes, std::byte{0});
+        column.inval.assign(inval_bytes, std::byte{0});
+        column.stream = std::make_unique<ColumnStream>(*m_writer, column.dataBytes, inval_bytes);
+    }
+}
+
+void WriterGroup::AppendColumns()
+{
+    std::uint64_t hint = 0;
+    if (m_timeMaster) {
+        const auto& ch = m_channels[*m_timeMaster];
+            if (ch.isVirtual) {
+                hint = m_records; // raw value of a virtual master: the record index
+            } else {
+                const std::uint64_t bits = ReadBits(m_record.data(), ch.layout);
+                switch (ch.valueClass) {
+                case ValueClass::Float:
+                    hint = ch.storedBitCount == 64 ? bits
+                           : ch.storedBitCount == 32
+                               ? std::bit_cast<std::uint64_t>(
+                                     static_cast<double>(std::bit_cast<float>(static_cast<std::uint32_t>(bits))))
+                               : std::bit_cast<std::uint64_t>(HalfToDouble(static_cast<std::uint16_t>(bits)));
+                    break;
+                case ValueClass::Signed:
+                    hint = static_cast<std::uint64_t>(ReadSignedBits(m_record.data(), ch.layout));
+                    break;
+                default:
+                    hint = bits;
+                    break;
+                }
+            }
+    }
+    for (auto& column : m_columns) {
+        if (column.dataBytes == 0) {
+            continue; // virtual channels only: no data
+        }
+        std::fill(column.inval.begin(), column.inval.end(), std::byte{0});
+        for (std::size_t k = 0; k < column.channels.size(); ++k) {
+            const auto& ch = m_channels[column.channels[k]];
+            if (ch.fieldSize != 0) {
+                std::memcpy(column.values.data() + column.byteOffsets[k], m_record.data() + ch.byteOffset,
+                            ch.fieldSize);
+            }
+            if (column.invalidBits[k] >= 0) {
+                const auto row_bit = static_cast<std::uint32_t>(ch.invalidationBit);
+                const bool invalid = (m_record[m_dataBytes + row_bit / 8U] & static_cast<std::byte>(1U << (row_bit % 8U))) !=
+                                     std::byte{0};
+                if (invalid) {
+                    const auto bit = static_cast<std::uint32_t>(column.invalidBits[k]);
+                    column.inval[bit / 8U] |= static_cast<std::byte>(1U << (bit % 8U));
+                }
+            }
+        }
+        column.stream->Append(column.values, column.inval, hint);
     }
 }
 
@@ -586,7 +783,11 @@ void WriterGroup::AppendRecord()
     if (m_writer->IsMdf3() && m_records == std::numeric_limits<std::uint32_t>::max()) {
         throw Error(errc::UnsupportedFeature, "MDF 3 channel groups are limited to 2^32 - 1 records");
     }
-    m_data->Append(m_record);
+    if (m_columns.empty()) {
+        m_data->Append(m_record);
+    } else {
+        AppendColumns();
+    }
     ++m_records;
 }
 
@@ -614,12 +815,79 @@ std::uint64_t WriterGroup::Finalize(std::uint64_t next_dg)
     if (m_writer->IsMdf3()) {
         return FinalizeMdf3(next_dg);
     }
+    if (m_layout == DataLayout::Column) {
+        StartRecords(); // a group without records still gets its column groups
+        return FinalizeColumns(next_dg);
+    }
     auto& w = *m_writer;
     const std::uint64_t data_link = m_data ? m_data->WriteLink() : 0;
+    std::vector<std::size_t> all(m_channels.size());
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        all[i] = i;
+    }
+    const std::uint64_t first_cn = WriteChannels(all, nullptr, nullptr);
 
+    std::vector<std::byte> cg_data;
+    ByteWriter c(cg_data);
+    c.U64(0); // record ID
+    c.U64(m_records);
+    c.U16(0); // flags
+    c.U16(0); // path separator
+    c.Zeros(4);
+    c.U32(m_dataBytes);
+    c.U32((m_invalidationBits + 7U) / 8U);
+    const std::uint64_t cg_links[] = {0, first_cn, w.WriteText(m_name), 0, 0, w.WriteText(m_comment)};
+    const std::uint64_t cg = w.WriteBlock("CG", cg_links, cg_data);
+
+    std::vector<std::byte> dg_data(8);
+    const std::uint64_t dg_links[] = {next_dg, cg, data_link, 0};
+    return w.WriteBlock("DG", dg_links, dg_data);
+}
+
+std::uint64_t WriterGroup::FinalizeColumns(std::uint64_t next_dg)
+{
+    auto& w = *m_writer;
+    // Shared texts: all channel groups of the logical group have the same name.
+    const std::uint64_t name = w.WriteText(m_name);
+    const std::uint64_t comment = w.WriteText(m_comment);
+    std::vector<std::uint64_t> cgs;
+    std::vector<std::uint64_t> data_links;
+    for (auto& column : m_columns) {
+        data_links.push_back(column.dataBytes == 0 ? 0 : column.stream->WriteLink(m_timeMaster.has_value()));
+        const std::uint64_t first_cn = WriteChannels(column.channels, &column.byteOffsets, &column.invalidBits);
+        const bool remote = !cgs.empty();
+        std::vector<std::byte> cg_data;
+        ByteWriter c(cg_data);
+        c.U64(0); // record ID
+        c.U64(m_records);
+        c.U16(remote ? 0x08U : 0x00U); // remote master
+        c.U16(0);                      // path separator
+        c.Zeros(4);
+        c.U32(column.dataBytes);
+        c.U32((column.invalBits + 7U) / 8U);
+        // cg_cg_master is present only if the remote master flag is set.
+        const std::uint64_t cg_links[] = {0, first_cn, name, 0, 0, comment, remote ? cgs.front() : 0};
+        cgs.push_back(w.WriteBlock("CG", std::span(cg_links).first(remote ? 7U : 6U), cg_data));
+    }
+    // Data groups in column order (the main group first).
+    for (std::size_t i = m_columns.size(); i-- > 0;) {
+        std::vector<std::byte> dg_data(8);
+        const std::uint64_t dg_links[] = {next_dg, cgs[i], data_links[i], 0};
+        next_dg = w.WriteBlock("DG", dg_links, dg_data);
+    }
+    return next_dg;
+}
+
+std::uint64_t WriterGroup::WriteChannels(const std::vector<std::size_t>& channels,
+                                         const std::vector<std::uint32_t>* byte_offsets,
+                                         const std::vector<std::int32_t>* invalid_bits)
+{
+    auto& w = *m_writer;
     std::uint64_t next_cn = 0;
-    for (auto it = m_channels.rbegin(); it != m_channels.rend(); ++it) {
-        auto& ch = *it;
+    for (std::size_t k = channels.size(); k-- > 0;) {
+        auto& ch = m_channels[channels[k]];
+        const std::uint32_t byte_offset = byte_offsets != nullptr ? (*byte_offsets)[k] : ch.byteOffset;
+        const std::int32_t invalidation_bit = invalid_bits != nullptr ? (*invalid_bits)[k] : ch.invalidationBit;
         const auto& spec = ch.spec;
         const std::uint64_t sd_link = ch.vlsd ? ch.signalData->WriteLink() : 0;
 
@@ -650,7 +918,7 @@ std::uint64_t WriterGroup::Finalize(std::uint64_t next_dg)
         }
 
         std::uint32_t flags = 0;
-        if (ch.invalidationBit >= 0) {
+        if (invalidation_bit >= 0) {
             flags |= 0x02U;
         }
         if (spec.precision) {
@@ -662,10 +930,10 @@ std::uint64_t WriterGroup::Finalize(std::uint64_t next_dg)
         d.U8(static_cast<std::uint8_t>(spec.syncType));
         d.U8(static_cast<std::uint8_t>(spec.dataType));
         d.U8(0); // bit offset
-        d.U32(ch.byteOffset);
+        d.U32(byte_offset);
         d.U32(ch.storedBitCount);
         d.U32(flags);
-        d.U32(ch.invalidationBit >= 0 ? static_cast<std::uint32_t>(ch.invalidationBit) : 0U);
+        d.U32(invalidation_bit >= 0 ? static_cast<std::uint32_t>(invalidation_bit) : 0U);
         d.U8(spec.precision.value_or(0xFF));
         d.U8(0);  // alignment
         d.U16(0); // attachment count
@@ -674,22 +942,7 @@ std::uint64_t WriterGroup::Finalize(std::uint64_t next_dg)
                                        cc_link, sd_link, w.WriteText(spec.unit),        w.WriteText(spec.comment)};
         next_cn = w.WriteBlock("CN", links, data);
     }
-
-    std::vector<std::byte> cg_data;
-    ByteWriter c(cg_data);
-    c.U64(0); // record ID
-    c.U64(m_records);
-    c.U16(0); // flags
-    c.U16(0); // path separator
-    c.Zeros(4);
-    c.U32(m_dataBytes);
-    c.U32((m_invalidationBits + 7U) / 8U);
-    const std::uint64_t cg_links[] = {0, next_cn, w.WriteText(m_name), 0, 0, w.WriteText(m_comment)};
-    const std::uint64_t cg = w.WriteBlock("CG", cg_links, cg_data);
-
-    std::vector<std::byte> dg_data(8);
-    const std::uint64_t dg_links[] = {next_dg, cg, data_link, 0};
-    return w.WriteBlock("DG", dg_links, dg_data);
+    return next_cn;
 }
 
 // --- WriterImpl ---------------------------------------------------------------
@@ -702,7 +955,10 @@ Version CheckOptions(const WriterOptions& options)
     if (options.blockSize == 0) {
         Invalid("block size must not be 0");
     }
-    const std::uint16_t required = RequiredVersion(options.compression.algorithm);
+    std::uint16_t required = RequiredVersion(options.compression.algorithm);
+    if (options.layout == DataLayout::Column) {
+        required = std::max<std::uint16_t>(required, 420);
+    }
     if (!options.version) {
         return Version{std::max<std::uint16_t>(410, required)};
     }
@@ -714,13 +970,16 @@ Version CheckOptions(const WriterOptions& options)
         if (options.compression.algorithm != CompressionAlgorithm::None) {
             Invalid("MDF 3 does not support compression");
         }
+        if (options.layout == DataLayout::Column) {
+            Invalid("MDF 3 does not support column-oriented storage");
+        }
         return *options.version;
     }
     if (v < 400 || v > 430) {
         Invalid(std::format("cannot write MDF version {}", v));
     }
     if (v < required) {
-        Invalid(std::format("the selected compression requires MDF version {} or later", required));
+        Invalid(std::format("the selected compression or layout requires MDF version {} or later", required));
     }
     return *options.version;
 }
@@ -881,10 +1140,14 @@ std::uint64_t WriterImpl::WriteXml(std::string_view xml)
     return WriteBlock("MD", {}, data);
 }
 
-ChannelGroupWriter WriterImpl::AddChannelGroup(std::string_view name, std::string_view comment)
+ChannelGroupWriter WriterImpl::AddChannelGroup(std::string_view name, std::string_view comment, DataLayout layout)
 {
     CheckWritable();
-    m_groups.push_back(std::make_unique<WriterGroup>(*this, std::string(name), std::string(comment)));
+    if (layout == DataLayout::Column && m_version.number < 420) {
+        Invalid(std::format("column-oriented storage requires MDF version 4.20 or later (writing {}.{:02})",
+                            m_version.MajorNumber(), m_version.MinorNumber()));
+    }
+    m_groups.push_back(std::make_unique<WriterGroup>(*this, std::string(name), std::string(comment), layout));
     return ChannelGroupWriter(m_groups.back().get());
 }
 

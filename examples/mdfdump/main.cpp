@@ -75,6 +75,21 @@ void PrintChannel(std::size_t index, const mdf::Channel& ch, bool verbose)
                              ch.Name(), ch.Unit().empty() ? "-" : ch.Unit(), mdf::ToString(ch.Type()),
                              mdf::ToString(ch.DataType()), ch.ByteOffset(), ch.BitOffset(), ch.BitCount(),
                              ch.IsMaster() ? std::format("  master ({})", mdf::ToString(ch.SyncType())) : "");
+    if (const auto parent = ch.Parent()) {
+        std::cout << std::format("            member of: {}\n", parent->Name());
+    }
+    if (const auto array = ch.Array()) {
+        std::string dims;
+        for (const auto n : array->dimensions) {
+            dims += std::format("{}[{}]", dims.empty() ? "" : " x ", n);
+        }
+        std::cout << std::format("            array: {} {}, {}{}\n", mdf::ToString(array->type),
+                                 mdf::ToString(array->storage), dims,
+                                 array->fixedAxes.empty() ? "" : ", fixed axes");
+    }
+    if (const auto size = ch.SizeChannel()) {
+        std::cout << std::format("            size channel: {}\n", size->Name());
+    }
     if (!verbose) {
         return;
     }
@@ -225,6 +240,9 @@ void Dump(const mdf::File& file, bool verbose, std::uint64_t values)
             std::cout << std::format("  CG {}: '{}' record ID {}, {} samples, {} data bytes, {} invalidation bytes{}\n",
                                      c, cg.Name(), cg.RecordId(), cg.SampleCount(), cg.DataBytes(),
                                      cg.InvalidationBytes(), cg.IsVariableLength() ? ", variable length" : "");
+            if (const auto main = cg.MainGroup()) {
+                std::cout << std::format("    remote master: CG '{}'\n", main->Name());
+            }
             const auto channels = cg.Channels();
             for (std::size_t i = 0; i < channels.size(); ++i) {
                 PrintChannel(i, channels[i], verbose);
@@ -234,9 +252,29 @@ void Dump(const mdf::File& file, bool verbose, std::uint64_t values)
     }
 }
 
+/// Reads all values of one channel and prints the time taken (benchmarks).
+void ReadOne(const mdf::File& file, std::string_view name)
+{
+    const auto channel = file.FindChannel(name);
+    if (!channel) {
+        throw mdf::Error(mdf::errc::InvalidArgument, std::format("no channel '{}'", name));
+    }
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
+    const auto values = channel->ReadRaw();
+    const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
+    // Record bytes the reader has to go through: the whole records of the channel's group.
+    const auto group = channel->Group();
+    const double mib = static_cast<double>(values.size()) *
+                       static_cast<double>(group.DataBytes() + group.InvalidationBytes()) / 1048576.0;
+    std::cout << std::format("read {} values of '{}' in {:.3f} s ({:.0f} Mvalues/s), {:.1f} MiB of records\n",
+                             values.size(), name, seconds,
+                             static_cast<double>(values.size()) / 1e6 / std::max(seconds, 1e-9), mib);
+}
+
 int Usage()
 {
-    std::cerr << "usage: mdfdump [--verbose] [--buffered] [--values N] [--scan] <file>\n";
+    std::cerr << "usage: mdfdump [--verbose] [--buffered] [--values N] [--scan] [--read CHANNEL] <file>\n";
     return 2;
 }
 
@@ -247,6 +285,7 @@ int main(int argc, char** argv)
     bool verbose = false;
     std::uint64_t values = 0;
     bool scan = false;
+    std::string read;
     mdf::OpenOptions options;
     std::string path;
     for (int i = 1; i < argc; ++i) {
@@ -257,6 +296,8 @@ int main(int argc, char** argv)
             options.ioMode = mdf::IoMode::Buffered;
         } else if (arg == "--scan") {
             scan = true;
+        } else if (arg == "--read" && i + 1 < argc) {
+            read = argv[++i];
         } else if (arg == "--values" && i + 1 < argc) {
             values = std::stoull(argv[++i]);
         } else if (arg.starts_with("-") || !path.empty()) {
@@ -273,7 +314,9 @@ int main(int argc, char** argv)
     options.logger = &logger;
     try {
         const auto file = mdf::File::Open(path, options);
-        if (scan) {
+        if (!read.empty()) {
+            ReadOne(file, read);
+        } else if (scan) {
             Scan(file);
         } else {
             Dump(file, verbose, values);

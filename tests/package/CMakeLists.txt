@@ -3,7 +3,7 @@
 cmake_minimum_required(VERSION 3.25)
 project(mdflib_package_test LANGUAGES CXX)
 
-find_package(mdflib 0.1 REQUIRED CONFIG)
+find_package(mdflib 1.0 REQUIRED CONFIG)
 
 add_executable(package_test main.cpp)
 target_link_libraries(package_test PRIVATE mdflib::mdflib)

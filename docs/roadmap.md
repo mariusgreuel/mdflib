@@ -3,17 +3,18 @@
 Each milestone ends with a commit (the table names it by hash or, for the latest, by subject), all tests passing on the local toolchains, and this file
 updated (status, commit, notes). Acceptance criteria are written so a reviewer can verify them.
 
-| # | Milestone | Status | Commit |
+| # | Milestone | Status |
 |---|---|---|---|
-| 1 | Scaffolding | done | `c6450aa` |
-| 2 | Foundation: I/O, byte order, bit fields, errors, logging | done | `4b98856` |
-| 3 | MDF4 parser → model → public metadata API, `mdfdump` | done | `02d2805` |
-| 4 | MDF4 data: DT/DL/SD/VLSD, invalidation, range + streaming reads, conversions | done | `3996ad4` |
-| 5 | Compression: DZ/HL decode (all zip types), LRU cache | done | `c44e21a` |
-| 6 | MDF4 writer (uncompressed, then compressed), round-trip tests | done | `ad5a84c` |
-| 7 | MDF3 parser, data, conversions, MDF3 writer | done | `6c27640` |
-| 8 | Unsorted data (both versions) | done | `4f868a2` |
+| 1 | Scaffolding | done |
+| 2 | Foundation: I/O, byte order, bit fields, errors, logging | done |
+| 3 | MDF4 parser → model → public metadata API, `mdfdump` | done |
+| 4 | MDF4 data: DT/DL/SD/VLSD, invalidation, range + streaming reads, conversions | done |
+| 5 | Compression: DZ/HL decode (all zip types), LRU cache | done |
+| 6 | MDF4 writer (uncompressed, then compressed), round-trip tests | done |
+| 7 | MDF3 parser, data, conversions, MDF3 writer | done |
+| 8 | Unsorted data (both versions) | done |
 | 9 | Time-range selection, performance tuning, benchmarks, docs (README, Doxygen) | done | "Add time ranges, bulk decoding and usage docs" |
+| 10 | Data signals: column storage (LD/DV/DI), remote masters, MLSD, VLSC, compositions | done |
 
 ---
 
@@ -367,3 +368,134 @@ Acceptance:
       and is skipped when Doxygen is missing. README has usage examples [x].
 - [x] Tests pass on MSVC (static, shared, release) and GCC 15 with ASan/UBSan; clang-tidy is clean;
       install + package consumer works (Windows, static)
+
+## 10 — Data signals (done)
+
+Goal: read every signal layout of MDF 4.1–4.3 that milestones 4–8 left out. Today these either
+throw `UnsupportedFeature` when read (LD/DV/DI, MLSD, VLSC) or are skipped at `info` level
+when parsing, so their channels are not listed (compositions, remote masters, MDF 3 CD blocks).
+Write column-oriented files too, so the main new layout gets round-trip tests and a benchmark.
+
+Scope, in the order of work:
+1. **Column-oriented storage** (MDF 4.2; spec 6.14.3, 6.26.4, 6.27, 6.28, 6.36):
+   - `DataStream` resolves `dg_data` → LD chains (`ld_ld_next`) or a single DV block. Values
+     come from DV blocks and invalidation bytes from DI blocks, each plain or as DZ. Plain and DZ
+     blocks may be mixed, with no HL block.
+   - Block boundaries come from `ld_equal_sample_count` (flag bit 0) or `ld_sample_offset`.
+     `ld_inval_data` is present only with flag bit 31. A NIL DI entry means all records of that
+     block are valid.
+   - DV records are `cg_data_bytes` long and DI records `cg_inval_bytes`. `ChannelDecoder` reads
+     the invalidation bit from a second source, so `GroupReader` needs a value and an
+     invalidation cursor.
+   - `ld_time_values` / angle / distance values (flag bits 1–3) let `FindSampleRange` pick the
+     block before it searches inside it.
+2. **Remote masters** (`cg_cg_master`, MDF 4.2): channel groups that link to the same main
+   group form a *logical group* with one master and one sample count. A channel's master, its
+   `FindSampleRange` and `SampleReader` across channels of the logical group all work as they
+   do in a single group. This is what makes column storage usable.
+3. **MLSD channels** (`cn_type` 5, MDF 4.1): the value is the first *n* bytes of the reserved
+   range. *n* is the physical value of the size channel that `cn_data` links to, in the same
+   logical group, rounded as in spec 6.4.1. Text and byte-array reads only.
+4. **VLSC channels** (`cn_type` 7, MDF 4.3, spec 6.14.6, 6.34): the record holds the offset
+   into the VD data and the size channel gives the length. Covers VD blocks, DL/HL/DZ of VD,
+   VLSC channel groups (`cg_flags` bit 5) in unsorted data (already indexed, decision D22),
+   and unfinalized files (`id_unfin_flags` bits 7 and 8, handled like bits 5 and 6).
+5. **Channel compositions** (spec 6.18, 6.20, 6.21):
+   - Structures: a `cn_composition` link to a CN chain. Members become child channels that
+     read like ordinary channels; nested structures included.
+   - Arrays (CA): storage types CN template, CG template and DG template. Fixed dimensions,
+     the inverse layout flag (bit 6), byte and invalidation-bit offset bases. Axis and
+     comparison links are exposed as metadata. Elements are readable one at a time.
+   - MDF 3 channel dependencies (CD blocks) map to the same model, as the MDF 3 counterpart of
+     CN-template arrays.
+6. **Writer**: `WriterOptions` gets a column layout. Each channel gets its own channel group
+   whose remote master is the group of the master channel, with data in LD → DV/DI, optionally
+   as DZ. Output version 4.20 or later; `mdfgen --columns`.
+
+Deferred (candidate milestone 11): channel lists, variants, unions and data streams
+(CL/CV/CU/DS: dynamic data, MDF 4.3); dynamic array sizes (CA flag bit 0); sample reduction
+(SR/RD/RV/RI); synchronization channels (`cn_type` 4, data in attachments); VAX floats in
+MDF 3; custom compression (254). Events, attachments and channel hierarchy are not signal
+data and stay out of scope.
+
+Decide first and record as decision D24: how logical groups appear in the public API (for
+example `ChannelGroup::MainGroup()`, or merged listings), and how composition members and
+array elements are exposed (for example `Channel::Members()`, `Channel::ArrayShape()`,
+`Channel::Element({i, j})`).
+
+Delivered:
+- Decision D24 (logical groups, compositions, column storage, sized channels, writer layout).
+- Reading: LD/DV/DI (plain or DZ), GD guard blocks, remote masters (`ChannelGroup::MainGroup()`,
+  `Master()` and `FindSampleRange` through the main group, LD time hints), MLSD and VLSC
+  (`Channel::SizeChannel()`), structures (`Parent()`, `Members()`), arrays with CN/CG/DG template
+  storage and MDF 3 CD blocks (`Array()`, `ElementCount()`, `Element()`, `ElementIndex()`,
+  `AxisChannels()`). `SampleReader` takes channels of the whole logical group and element handles.
+- Writing: `WriterOptions::layout` and `AddChannelGroup(name, comment, DataLayout)`;
+  `mdfgen --columns --channels N`, `mdfdump --read CHANNEL`; `mdfdump` shows remote masters,
+  members, arrays and size channels.
+- `model::ResolveReferences` (`detail/model/resolve.*`) resolves cross-group links after parsing.
+- Tests: `tests/api/data_signals_test.cpp`, `tests/unit/column_data_test.cpp`, a README example
+  (34 new tests, 287 in total). `Mdf4Builder` gained LD, DV, DI, VD, GD and CA blocks.
+
+Acceptance:
+- [x] Column storage: hand-built files (`Mdf4Builder` with LD/DV/DI) read the expected values,
+      texts and invalid flags in range reads and in `SampleReader`, memory-mapped and buffered
+      (`ColumnStorageIo.*`, `ColumnStorage.*`, `ColumnData.*`). The row-oriented twins are
+      compared in the writer tests. Cases:
+      - A chain of two or more LD blocks, with both equal sample counts and sample offsets.
+      - NIL DI entries, and no `ld_inval_data` at all (flag bit 31 clear).
+      - DV and DI as DZ (every zip type), mixed with plain blocks.
+      - A single DV block linked directly from `dg_data`, also behind a GD block.
+      - Ranges and chunks that cross DV block boundaries.
+- [x] Reading one channel of a column-stored group decompresses only that channel's DV blocks:
+      reading one of 100 channels (deflate, 5 blocks per channel) gives exactly 5 cache misses
+      (`ColumnData.ReadingOneChannelDecompressesOnlyItsBlocks`).
+- [x] Remote masters: a channel without a master in its own group reports the main group's
+      master, and `FindSampleRange` works through it (with the LD time hints; wrong but
+      monotonic hints are trusted, decreasing ones ignored). Different `cg_cycle_count` values in
+      one logical group give a warning and the smallest count. A `cg_cg_master` that points to
+      the wrong block type, beyond EOF or into a cycle gives `InvalidLink`.
+- [x] Invalid structure is reported: an LD that mixes DV and DT, a DL that holds a DV, a NIL
+      `ld_data` entry, or an LD in an unsorted data group → `FormatError`. A DV whose length is
+      not a multiple of `cg_data_bytes` is clipped with a warning.
+- [x] MLSD: strings (Latin-1, UTF-8, UTF-16) and byte arrays with size 0, partial and full. The
+      size channel may have a linear conversion (rounded) or live in another group of the
+      logical group. A size larger than the reserved range is clipped with a warning.
+- [x] VLSC: values from a VD block, from DL → VD and from DZ, and from a VLSC channel group in an
+      unsorted file. An offset or size beyond the VD data gives a warning and an empty value.
+      Unfinalized files with bits 7/8 set read correctly.
+- [x] Structures: the spec example in 6.18.1 (figure 18: 24-bit structure with two members,
+      one invalidation bit each) lists its members, and their values match. Nested structures
+      and 12-bit members also work.
+- [x] Arrays: hand-built files modeled on the spec 6.20 cases (not the figures byte for byte).
+      Covered: one and two dimensions, CN template with and without inverse layout, CG and DG
+      template, fixed axis values with an axis conversion, per-element invalidation bits
+      (`ca_inval_bit_base`), and arrays of structures.
+- [x] An MDF 3 file with a CD block lists its dependent signals as array elements
+- [x] The parser no longer logs "not supported yet" for the features above, and still logs it once
+      for each deferred one (`Mdf4Parser.UnsupportedFeaturesReportedOnce`, with a CL block)
+- [x] Writer: column round trip for every data type (integers LE/BE incl. 13 bits, float16/32/64
+      LE/BE, fixed and VLSD texts and bytes, invalidation bits) × compression setting (none,
+      deflate, zstd, lz4; transposed or not); the file is 4.20 or later (4.10 and 3.30 are
+      rejected); mixing column and row layouts in one file works. Benchmark: release build,
+      1,000,000 records of time + counter + sine + 100 uint32 channels (`mdfgen --channels 100
+      [--columns]`), reading channel `c42` with `mdfdump --read c42`, file in the OS cache:
+
+      | Layout | Compression | File size | Records read | Read time | Throughput |
+      |---|---|---|---|---|---|
+      | Row | none | 395 MiB | 394.8 MiB | 0.104 s | 10 M values/s |
+      | Column | none | 395 MiB | 3.8 MiB | 0.003 s | 370 M values/s |
+      | Row | zstd | 1.0 MiB | 394.8 MiB | 0.600 s | 2 M values/s |
+      | Column | zstd | 0.7 MiB | 3.8 MiB | 0.005 s | 200 M values/s |
+
+      Writing the column layout is slower than the row layout (119 vs. 286 MiB/s uncompressed):
+      every record is split into 101 column records.
+- [x] Docs: decision D24, the "Not supported yet" list in `architecture.md`, and a README example
+      that reads an array channel (compiled and run by `ReadmeExamples.ArraysAndStructures`)
+- [x] Tests pass on MSVC (static, shared, release) and GCC 15 with ASan/UBSan (which found a
+      dangling `string_view` in the composition parser that MSVC missed); clang-tidy is clean on
+      the changed files; install + package consumer works (Windows, static release; `tests/package`
+      now requests version 1.0 to match the project version 1.0.0).
+
+Not verifiable here: files with column storage, MLSD, VLSC or arrays written by other tools
+(e.g. CANape, asammdf). None is available, so every test file is hand-built.

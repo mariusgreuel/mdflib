@@ -310,7 +310,12 @@ void Writer::SetProperty(std::string_view name, std::string_view value)
 
 ChannelGroupWriter Writer::AddChannelGroup(std::string_view name, std::string_view comment)
 {
-    return m_impl->AddChannelGroup(name, comment);
+    return m_impl->AddChannelGroup(name, comment, m_impl->Options().layout);
+}
+
+ChannelGroupWriter Writer::AddChannelGroup(std::string_view name, std::string_view comment, DataLayout layout)
+{
+    return m_impl->AddChannelGroup(name, comment, layout);
 }
 
 void Writer::Finalize()

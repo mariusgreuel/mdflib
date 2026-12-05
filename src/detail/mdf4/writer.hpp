@@ -80,6 +80,44 @@ private:
     std::unique_ptr<SpoolFile> m_spool;
 };
 
+/// Column-oriented data of one channel group (MDF 4.2): DV blocks with the
+/// values and DI blocks with the invalidation bytes, cut at the same records,
+/// listed by one LD block.
+class ColumnStream
+{
+public:
+    ColumnStream(WriterImpl& writer, std::uint32_t data_bytes, std::uint32_t inval_bytes);
+
+    /// Appends one record. `hint`: raw master value of this record (INT64 or
+    /// REAL bits), stored as ld_time_values for the first record of a block.
+    void Append(std::span<const std::byte> values, std::span<const std::byte> inval, std::uint64_t hint);
+    void Flush();
+    /// Writes the LD block (0 if there is no data). `time_values`: store the hints.
+    [[nodiscard]] std::uint64_t WriteLink(bool time_values);
+
+private:
+    struct Block
+    {
+        std::uint64_t values = 0;
+        std::uint64_t inval = 0; ///< 0 if no invalidation bit is set
+        std::uint64_t firstSample = 0;
+        std::uint64_t hint = 0;
+        bool compressedValues = false;
+        bool compressedInval = false;
+    };
+
+    WriterImpl* m_writer;
+    std::uint32_t m_dataBytes;
+    std::uint32_t m_invalBytes;
+    std::vector<std::byte> m_values;
+    std::vector<std::byte> m_inval;
+    bool m_anyInvalid = false;
+    std::uint64_t m_records = 0;
+    std::uint64_t m_bufferFirst = 0;
+    std::uint64_t m_bufferHint = 0;
+    std::vector<Block> m_blocks;
+};
+
 struct WriterChannel
 {
     ChannelSpec spec;
@@ -99,7 +137,7 @@ struct WriterChannel
 class WriterGroup
 {
 public:
-    WriterGroup(WriterImpl& writer, std::string name, std::string comment);
+    WriterGroup(WriterImpl& writer, std::string name, std::string comment, DataLayout layout);
 
     std::size_t AddChannel(const ChannelSpec& spec);
     [[nodiscard]] std::size_t ChannelCount() const noexcept { return m_channels.size(); }
@@ -120,13 +158,35 @@ public:
     void FlushDirect();
 
 private:
+    /// Column layout: a channel group of one or more channels.
+    struct Column
+    {
+        std::vector<std::size_t> channels;
+        std::vector<std::uint32_t> byteOffsets;   ///< per channel: offset in the column record
+        std::vector<std::int32_t> invalidBits;    ///< per channel: bit in the column's invalidation bytes
+        std::uint32_t dataBytes = 0;
+        std::uint32_t invalBits = 0;
+        std::unique_ptr<ColumnStream> stream;
+        std::vector<std::byte> values;
+        std::vector<std::byte> inval;
+    };
+
     WriterChannel& Channel(std::size_t index);
     void StartRecords();
+    void StartColumns();
+    void AppendColumns();
+    [[nodiscard]] std::uint64_t FinalizeColumns(std::uint64_t next_dg);
+    [[nodiscard]] std::uint64_t WriteChannels(const std::vector<std::size_t>& channels,
+                                              const std::vector<std::uint32_t>* byte_offsets,
+                                              const std::vector<std::int32_t>* invalid_bits);
     void StoreBits(WriterChannel& ch, std::uint64_t bits);
 
     WriterImpl* m_writer;
     std::string m_name;
     std::string m_comment;
+    DataLayout m_layout;
+    std::vector<Column> m_columns;
+    std::optional<std::size_t> m_timeMaster; ///< column layout: channel whose raw values are the LD time hints
     std::vector<WriterChannel> m_channels;
     std::vector<std::byte> m_record;
     std::uint32_t m_dataBytes = 0;
@@ -148,7 +208,7 @@ public:
     /// True after an I/O error or cancellation; the file stays unfinalized.
     [[nodiscard]] bool HasFailed() const noexcept { return m_failed; }
 
-    ChannelGroupWriter AddChannelGroup(std::string_view name, std::string_view comment);
+    ChannelGroupWriter AddChannelGroup(std::string_view name, std::string_view comment, DataLayout layout);
     void SetStartTime(std::int64_t ns, bool local) noexcept;
     void SetTimezone(std::int16_t tz_min, std::int16_t dst_min) noexcept;
     void SetComment(std::string_view comment) { m_comment = comment; }

@@ -41,6 +41,7 @@ mdf_add_test(mdf_unit_tests SOURCES
     unit/bit_field_test.cpp
     unit/byte_io_test.cpp
     unit/codec_test.cpp
+    unit/column_data_test.cpp
     unit/compressed_data_test.cpp
     unit/converter_test.cpp
     unit/endian_test.cpp
@@ -56,6 +57,7 @@ mdf_add_test(mdf_unit_tests SOURCES
 
 mdf_add_test(mdf_api_tests PUBLIC_API SOURCES
     api/data_read_test.cpp
+    api/data_signals_test.cpp
     api/file_test.cpp
     api/mdf3_test.cpp
     api/readme_examples_test.cpp

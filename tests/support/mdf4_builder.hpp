@@ -344,6 +344,97 @@ public:
         return Block("DL", links, data);
     }
 
+    /// Column-oriented data blocks (MDF 4.2).
+    std::uint64_t Dv(std::span<const std::byte> values) { return Block("DV", {}, values); }
+    std::uint64_t Di(std::span<const std::byte> inval) { return Block("DI", {}, inval); }
+    /// VDBLOCK: variable length values without length prefix (MDF 4.3).
+    std::uint64_t Vd(std::span<const std::byte> values) { return Block("VD", {}, values); }
+
+    /// GDBLOCK guarding `link` for readers of at least `version`.
+    std::uint64_t Gd(std::uint64_t link, std::uint16_t version)
+    {
+        std::vector<std::byte> data;
+        detail::ByteWriter w(data);
+        w.U16(version);
+        w.Zeros(6);
+        return Block("GD", {link}, data);
+    }
+
+    struct LdFields
+    {
+        std::uint64_t next = 0;
+        std::vector<std::uint64_t> data{};
+        std::vector<std::uint64_t> inval{}; ///< written (and flag bit 31 set) if non-empty
+        std::uint32_t flags = 0;            ///< bits 1..3 select the hint lists; bit 0 is set for equalCount
+        std::optional<std::uint64_t> equalCount{};
+        std::vector<std::uint64_t> offsets{};            ///< sample offsets (zero-filled to the block count)
+        std::vector<std::vector<std::uint64_t>> hints{}; ///< one list per set hint bit, in bit order
+    };
+
+    std::uint64_t Ld(const LdFields& f)
+    {
+        std::uint32_t flags = f.flags | (f.equalCount ? 0x01U : 0x00U) | (f.inval.empty() ? 0U : 0x80000000U);
+        std::vector<std::byte> data;
+        detail::ByteWriter w(data);
+        w.U32(flags);
+        w.U32(static_cast<std::uint32_t>(f.data.size()));
+        if (f.equalCount) {
+            w.U64(*f.equalCount);
+        } else {
+            auto offsets = f.offsets;
+            offsets.resize(f.data.size());
+            for (const auto o : offsets) {
+                w.U64(o);
+            }
+        }
+        for (const auto& list : f.hints) {
+            for (const auto h : list) {
+                w.U64(h);
+            }
+        }
+        std::vector<std::uint64_t> links{f.next};
+        links.insert(links.end(), f.data.begin(), f.data.end());
+        links.insert(links.end(), f.inval.begin(), f.inval.end());
+        return Block("LD", links, data);
+    }
+
+    struct CaFields
+    {
+        std::uint64_t composition = 0;
+        std::vector<std::uint64_t> links{}; ///< all links after ca_composition, in spec order
+        std::uint8_t type = 0, storage = 0;
+        std::uint32_t flags = 0;
+        std::int32_t byteBase = 0;
+        std::uint32_t bitBase = 0;
+        std::vector<std::uint64_t> dims{};
+        std::vector<double> axisValues{};       ///< flag bit 5
+        std::vector<std::uint64_t> cycleCounts{}; ///< CG/DG template storage
+    };
+
+    std::uint64_t Ca(const CaFields& f)
+    {
+        std::vector<std::byte> data;
+        detail::ByteWriter w(data);
+        w.U8(f.type);
+        w.U8(f.storage);
+        w.U16(static_cast<std::uint16_t>(f.dims.size()));
+        w.U32(f.flags);
+        w.U32(static_cast<std::uint32_t>(f.byteBase));
+        w.U32(f.bitBase);
+        for (const auto d : f.dims) {
+            w.U64(d);
+        }
+        for (const double v : f.axisValues) {
+            w.F64(v);
+        }
+        for (const auto c : f.cycleCounts) {
+            w.U64(c);
+        }
+        std::vector<std::uint64_t> links{f.composition};
+        links.insert(links.end(), f.links.begin(), f.links.end());
+        return Block("CA", links, data);
+    }
+
 private:
     std::uint64_t TextBlock(std::string_view type, std::string_view text)
     {

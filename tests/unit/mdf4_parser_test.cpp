@@ -350,15 +350,16 @@ TEST(Mdf4Parser, FutureVersionAndExtraContentAreTolerated)
 TEST(Mdf4Parser, UnsupportedFeaturesReportedOnce)
 {
     Mdf4Builder b;
-    const auto child = b.Cn({.name = b.Tx("member")});
-    const auto cn2 = b.Cn({.composition = child, .name = b.Tx("s2")});
-    const auto cn1 = b.Cn({.next = cn2, .composition = child, .name = b.Tx("s1")});
+    const auto list = b.Block("CL", {0, 0}, std::vector<std::byte>(16));
+    const auto cn2 = b.Cn({.composition = list, .name = b.Tx("s2")});
+    const auto cn1 = b.Cn({.next = cn2, .composition = list, .name = b.Tx("s1")});
     b.Header({.dgFirst = b.Dg({.cgFirst = b.Cg({.cnFirst = cn1})})});
 
     RecordingLogger log;
     const auto file = ParseBytes(b.Bytes(), &log);
-    EXPECT_EQ(file.dataGroups[0].channelGroups[0].channels.size(), 2U) << "components are not listed";
-    EXPECT_EQ(log.Count("compositions"), 1U);
+    EXPECT_EQ(file.dataGroups[0].channelGroups[0].channels.size(), 2U);
+    EXPECT_EQ(log.Count("CL/CV/CU/DS", Severity::Info), 1U);
+    EXPECT_EQ(log.Count("not supported yet", Severity::Info), 1U);
 }
 
 TEST(Mdf4Parser, BrokenOptionalBlocksAreIgnored)

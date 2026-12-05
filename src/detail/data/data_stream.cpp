@@ -19,6 +19,8 @@
 #include <algorithm>
 #include <cstring>
 #include <format>
+#include <optional>
+#include <string>
 #include <unordered_set>
 
 namespace mdf::detail {
@@ -28,13 +30,45 @@ namespace {
 constexpr std::size_t dz_header_size = 24;        // dz_org_block_type .. dz_data_length
 constexpr std::uint16_t known_hl_flags = 0x000FU; // equal length, time/angle/distance values
 
-[[noreturn]] void ThrowUnsupportedBlock(std::string_view type, std::uint64_t offset)
+constexpr std::uint16_t newest_guard_version = 430;
+
+[[noreturn]] void ThrowUnexpectedBlock(std::string_view type, std::string_view expected, std::uint64_t offset)
 {
     if (type == "LD" || type == "DV" || type == "DI") {
-        throw Error(errc::UnsupportedFeature,
-                    std::format("column-oriented data blocks (##{}) are not supported yet", type), offset);
+        throw Error(errc::FormatError,
+                    std::format("##{} block where ##{} data is expected (column-oriented data is only allowed in "
+                                "sorted data groups)",
+                                type, expected),
+                    offset);
     }
     throw Error(errc::InvalidLink, std::format("data link points to a ##{} block", type), offset);
+}
+
+/// Follows a GD block (spec 6.39). Data guarded for a newer version is
+/// ignored (returns 0), as the specification requires.
+std::uint64_t Unguard(const FileSource& source, std::uint64_t link, const Diagnostics* diagnostics)
+{
+    if (link == 0) {
+        return 0;
+    }
+    if (mdf4::Block::ReadHeader(source, link).Type() != "GD") {
+        return link;
+    }
+    const auto gd = mdf4::Block::Read(source, link);
+    if (gd.DataSize() < 2 || gd.LinkCount() < 1) {
+        throw Error(errc::FormatError, "##GD block too short", link);
+    }
+    const std::uint16_t version = gd.DataReader().U16();
+    if (version > newest_guard_version) {
+        if (diagnostics != nullptr) {
+            diagnostics->Warning({"GD", link}, "data guarded for MDF version {} is ignored", version);
+        }
+        return 0;
+    }
+    if (gd.Link(0) != 0 && mdf4::Block::ReadHeader(source, gd.Link(0)).Type() == "GD") {
+        throw Error(errc::FormatError, "##GD block guards another ##GD block", link);
+    }
+    return gd.Link(0);
 }
 
 class Resolver
@@ -53,30 +87,62 @@ public:
         } else if (block.Type() == "HL") {
             ResolveHeaderList(link);
         } else {
-            AddDataBlock(block);
+            (void)AddDataBlock(block);
         }
     }
 
     [[nodiscard]] bool Compressed() const noexcept { return m_compressed; }
 
-private:
-    void AddDataBlock(const mdf4::Block& block)
+    /// Adds a data block of the expected type (or a DZ block replacing one);
+    /// returns the number of bytes added.
+    std::uint64_t AddDataBlock(const mdf4::Block& block)
     {
         if (block.Type() == m_type) {
             if (block.DataSize() != 0) {
-                m_fragments.push_back({block.DataOffset(), block.DataSize(), m_size});
+                DataStream::Fragment f;
+                f.fileOffset = block.DataOffset();
+                f.size = block.DataSize();
+                f.logicalOffset = m_size;
+                m_fragments.push_back(f);
                 m_size += block.DataSize();
             }
-            return;
+            return block.DataSize();
         }
         if (block.Type() == "DZ") {
-            AddZipped(block);
-            return;
+            return AddZipped(block);
         }
-        ThrowUnsupportedBlock(block.Type(), block.Offset());
+        ThrowUnexpectedBlock(block.Type(), m_type, block.Offset());
     }
 
-    void AddZipped(const mdf4::Block& block)
+    /// Adds `size` zero bytes (a NIL invalidation block).
+    void AddZeros(std::uint64_t size)
+    {
+        if (size != 0) {
+            DataStream::Fragment f;
+            f.size = size;
+            f.logicalOffset = m_size;
+            f.zero = true;
+            m_fragments.push_back(f);
+            m_size += size;
+        }
+    }
+
+    /// Shortens the last `added` bytes to `keep` bytes.
+    void Clip(std::uint64_t added, std::uint64_t keep)
+    {
+        if (added > keep && !m_fragments.empty()) {
+            auto& f = m_fragments.back();
+            f.size -= added - keep;
+            m_size -= added - keep;
+            if (f.size == 0) {
+                m_fragments.pop_back();
+            }
+        }
+    }
+
+private:
+
+    std::uint64_t AddZipped(const mdf4::Block& block)
     {
         if (block.DataSize() < dz_header_size) {
             throw Error(errc::FormatError, "##DZ block too short", block.Offset());
@@ -91,7 +157,7 @@ private:
 
         if (org_type != m_type) {
             if (org_type == "DV" || org_type == "DI") {
-                ThrowUnsupportedBlock(org_type, block.Offset());
+                ThrowUnexpectedBlock(org_type, m_type, block.Offset());
             }
             throw Error(errc::InvalidLink,
                         std::format("##DZ block replaces a ##{} block, expected ##{}", org_type, m_type),
@@ -109,7 +175,7 @@ private:
                         block.Offset());
         }
         if (org_length == 0) {
-            return;
+            return 0;
         }
         DataStream::Fragment f;
         f.fileOffset = block.DataOffset() + dz_header_size;
@@ -119,10 +185,12 @@ private:
         f.blockOffset = block.Offset();
         f.zipParameter = parameter;
         f.zipType = zip_type;
+        f.originalSize = org_length;
         f.compressed = true;
         m_fragments.push_back(f);
         m_size += org_length;
         m_compressed = true;
+        return org_length;
     }
 
     void ResolveHeaderList(std::uint64_t link)
@@ -173,7 +241,7 @@ private:
                     m_diag.Warning({"DL", dl_link}, "NIL data block link {} ignored", i);
                     continue;
                 }
-                AddDataBlock(mdf4::Block::ReadHeader(m_source, data_link));
+                (void)AddDataBlock(mdf4::Block::ReadHeader(m_source, data_link));
             }
             dl_link = dl.Link(0);
         }
@@ -196,6 +264,9 @@ DataStream DataStream::Open(const FileSource& source, std::uint64_t link, std::s
     DataStream stream;
     stream.m_source = &source;
     stream.m_cache = cache;
+    if (block_type == "DT") {
+        link = Unguard(source, link, &diagnostics);
+    }
     if (link != 0) {
         Resolver resolver(source, block_type, diagnostics, stop, stream.m_fragments, stream.m_size);
         resolver.Resolve(link);
@@ -221,7 +292,7 @@ std::shared_ptr<const std::vector<std::byte>> DataStream::Decompressed(const Fra
         ViewBuffer compressed;
         const auto data = m_source->View(f.fileOffset, NarrowCast<std::size_t>(f.compressedSize), compressed.bytes);
         try {
-            return Decompress(static_cast<ZipType>(f.zipType), data, f.size, f.zipParameter);
+            return Decompress(static_cast<ZipType>(f.zipType), data, f.originalSize, f.zipParameter);
         } catch (const Error& e) {
             if (e.code() != errc::DecompressionError) {
                 throw;
@@ -260,7 +331,9 @@ void DataStream::Read(std::uint64_t offset, std::span<std::byte> dst) const
         const Fragment& f = m_fragments[index];
         const std::uint64_t within = offset + done - f.logicalOffset;
         const auto n = NarrowCast<std::size_t>(std::min<std::uint64_t>(f.size - within, dst.size() - done));
-        if (f.compressed) {
+        if (f.zero) {
+            std::memset(dst.data() + done, 0, n);
+        } else if (f.compressed) {
             const auto block = Decompressed(f);
             std::memcpy(dst.data() + done, block->data() + within, n);
         } else {
@@ -279,7 +352,7 @@ std::span<const std::byte> DataStream::View(std::uint64_t offset, std::size_t si
     }
     const Fragment& f = m_fragments[FindFragment(offset)];
     const std::uint64_t within = offset - f.logicalOffset;
-    if (within + size <= f.size) {
+    if (within + size <= f.size && !f.zero) {
         if (f.compressed) {
             buffer.pin = Decompressed(f);
             return {buffer.pin->data() + within, size};
@@ -289,6 +362,195 @@ std::span<const std::byte> DataStream::View(std::uint64_t offset, std::size_t si
     buffer.bytes.resize(size);
     Read(offset, buffer.bytes);
     return buffer.bytes;
+}
+
+namespace {
+
+/// dz_org_block_type of a DZ block.
+std::string OriginalType(const FileSource& source, const mdf4::Block& dz)
+{
+    if (dz.DataSize() < 2) {
+        return {};
+    }
+    std::byte type[2];
+    source.Read(dz.DataOffset(), type);
+    return {reinterpret_cast<const char*>(type), 2};
+}
+
+} // namespace
+
+bool DataStream::IsColumnData(const FileSource& source, std::uint64_t link)
+{
+    link = Unguard(source, link, nullptr);
+    if (link == 0) {
+        return false;
+    }
+    const auto block = mdf4::Block::ReadHeader(source, link);
+    if (block.Type() == "LD" || block.Type() == "DV") {
+        return true;
+    }
+    return block.Type() == "DZ" && OriginalType(source, block) == "DV";
+}
+
+ColumnData DataStream::OpenColumns(const FileSource& source, std::uint64_t link, std::uint32_t data_bytes,
+                                   std::uint32_t inval_bytes, BlockCache* cache, const Diagnostics& diagnostics,
+                                   const std::stop_token& stop)
+{
+    ColumnData out;
+    out.values.m_source = &source;
+    out.values.m_cache = cache;
+    out.invalidation.m_source = &source;
+    out.invalidation.m_cache = cache;
+    link = Unguard(source, link, &diagnostics);
+    if (link == 0) {
+        return out;
+    }
+
+    Resolver values(source, "DV", diagnostics, stop, out.values.m_fragments, out.values.m_size);
+    Resolver inval(source, "DI", diagnostics, stop, out.invalidation.m_fragments, out.invalidation.m_size);
+    std::uint64_t sample = 0;
+
+    // Adds a value block; returns its number of complete records.
+    const auto add_values = [&](std::uint64_t block_link, const LogContext& ctx) -> std::uint64_t {
+        const auto block = mdf4::Block::ReadHeader(source, block_link);
+        if (block.Type() != "DV" && block.Type() != "DZ") {
+            throw Error(errc::FormatError,
+                        std::format("list data references a ##{} block, expected ##DV", block.Type()), block_link);
+        }
+        const std::uint64_t added = values.AddDataBlock(block);
+        if (data_bytes == 0) {
+            return 0;
+        }
+        const std::uint64_t records = added / data_bytes;
+        if (added % data_bytes != 0) {
+            diagnostics.Warning(ctx, "##DV block of {} bytes is not a multiple of the record size {}; clipped",
+                                added, data_bytes);
+            values.Clip(added, records * data_bytes);
+        }
+        return records;
+    };
+
+    // Adds the invalidation bytes for `records` records (link 0: all valid).
+    const auto add_inval = [&](std::uint64_t block_link, std::uint64_t records, const LogContext& ctx) {
+        const std::uint64_t expected = records * inval_bytes;
+        if (block_link == 0) {
+            inval.AddZeros(expected);
+            return;
+        }
+        const auto block = mdf4::Block::ReadHeader(source, block_link);
+        if (block.Type() != "DI" && block.Type() != "DZ") {
+            throw Error(errc::FormatError,
+                        std::format("list data references a ##{} block, expected ##DI", block.Type()), block_link);
+        }
+        const std::uint64_t added = inval.AddDataBlock(block);
+        if (added != expected) {
+            diagnostics.Warning(ctx, "##DI block holds {} bytes, expected {}", added, expected);
+            if (added > expected) {
+                inval.Clip(added, expected);
+            } else {
+                inval.AddZeros(expected - added);
+            }
+        }
+    };
+
+    const auto first = mdf4::Block::ReadHeader(source, link);
+    if (first.Type() != "LD") {
+        // A single DV block: no invalidation data (spec 6.4.6).
+        const std::uint64_t records = add_values(link, {"DV", link});
+        out.hints.firstSample.push_back(0);
+        if (inval_bytes != 0) {
+            inval.AddZeros(records * inval_bytes);
+        }
+        out.values.m_compressed = values.Compressed();
+        return out;
+    }
+
+    std::unordered_set<std::uint64_t> visited;
+    std::optional<std::uint32_t> list_flags;
+    for (std::uint64_t ld_link = link; ld_link != 0;) {
+        ThrowIfCancelled(stop);
+        if (!visited.insert(ld_link).second) {
+            throw Error(errc::FormatError, "cycle in list data blocks", ld_link);
+        }
+        const auto ld = mdf4::Block::Read(source, ld_link);
+        if (ld.Type() != "LD") {
+            throw Error(errc::InvalidLink, std::format("list data link points to a ##{} block", ld.Type()), ld_link);
+        }
+        const LogContext ctx{"LD", ld_link};
+        if (ld.DataSize() < 8) {
+            throw Error(errc::FormatError, "##LD block too short", ld_link);
+        }
+        auto r = ld.DataReader();
+        // ld_flags, ld_zip_info, ld_zip_info_inval, ld_flags_ext (MDF 4.2: one UINT32 ld_flags)
+        const std::uint32_t flags = r.U32();
+        const std::uint32_t count = r.U32();
+        if (list_flags && (*list_flags & 0x0FU) != (flags & 0x0FU)) {
+            throw Error(errc::FormatError, "##LD blocks of one list have different flags", ld_link);
+        }
+        list_flags = flags;
+        const bool equal = (flags & 0x01U) != 0;
+        const bool has_inval = (flags & 0x80000000U) != 0;
+        const unsigned hint_lists = ((flags >> 1U) & 1U) + ((flags >> 2U) & 1U) + ((flags >> 3U) & 1U);
+        const std::uint64_t links = 1U + std::uint64_t{count} * (has_inval ? 2U : 1U);
+        if (ld.LinkCount() < links) {
+            throw Error(errc::FormatError,
+                        std::format("##LD block lists {} blocks but has {} links", count, ld.LinkCount()), ld_link);
+        }
+        const std::uint64_t data_size = 8U + (equal ? 8U : 8U * std::uint64_t{count}) + 8U * count * hint_lists;
+        if (ld.DataSize() < data_size) {
+            throw Error(errc::FormatError, "##LD block too short for its sample offsets", ld_link);
+        }
+        std::uint64_t equal_count = 0;
+        std::vector<std::uint64_t> offsets;
+        if (equal) {
+            equal_count = r.U64();
+        } else {
+            offsets.resize(count);
+            for (auto& o : offsets) {
+                o = r.U64();
+            }
+        }
+        for (unsigned bit = 1; bit <= 3; ++bit) {
+            if ((flags & (1U << bit)) == 0) {
+                continue;
+            }
+            auto& list = bit == 1 ? out.hints.time : bit == 2 ? out.hints.angle : out.hints.distance;
+            for (std::uint32_t i = 0; i < count; ++i) {
+                list.push_back(r.U64());
+            }
+        }
+
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const std::uint64_t data_link = ld.Link(1U + i);
+            if (data_link == 0) {
+                throw Error(errc::FormatError, std::format("##LD block has a NIL data link ({})", i), ld_link);
+            }
+            const std::uint64_t records = add_values(data_link, ctx);
+            if (!equal && offsets[i] != sample) {
+                diagnostics.Warning(ctx, "ld_sample_offset[{}] is {}, but the data blocks hold {} samples before", i,
+                                    offsets[i], sample);
+            }
+            if (equal && records > equal_count) {
+                diagnostics.Warning(ctx, "##DV block holds {} samples, more than ld_equal_sample_count {}", records,
+                                    equal_count);
+            }
+            out.hints.firstSample.push_back(sample);
+            if (inval_bytes != 0) {
+                add_inval(has_inval ? ld.Link(1U + count + i) : 0, records, ctx);
+            }
+            sample += records;
+        }
+        ld_link = ld.Link(0);
+    }
+    const auto blocks = out.hints.firstSample.size();
+    for (auto* list : {&out.hints.time, &out.hints.angle, &out.hints.distance}) {
+        if (list->size() != blocks) {
+            list->clear();
+        }
+    }
+    out.values.m_compressed = values.Compressed();
+    out.invalidation.m_compressed = inval.Compressed();
+    return out;
 }
 
 } // namespace mdf::detail

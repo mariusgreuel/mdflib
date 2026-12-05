@@ -92,22 +92,27 @@ UnsortedIndex UnsortedIndex::Build(DataStream data, const model::DataGroup& dg, 
     index.m_data = std::move(data);
     index.m_idSize = dg.recordIdSize;
     index.m_stride = std::max<std::uint64_t>(stride, 1U);
-    index.m_groups.resize(dg.channelGroups.size());
+    const std::size_t group_count = dg.channelGroups.size() + dg.templateRecords.size();
+    index.m_groups.resize(group_count);
     index.m_smallIds.assign(256, npos);
 
-    for (std::size_t i = 0; i < dg.channelGroups.size(); ++i) {
-        const auto& cg = dg.channelGroups[i];
+    for (std::size_t i = 0; i < group_count; ++i) {
+        const bool is_template = i >= dg.channelGroups.size();
+        const auto& cg = is_template ? dg.channelGroups[dg.templateRecords[i - dg.channelGroups.size()].cg]
+                                     : dg.channelGroups[i];
+        const std::uint64_t record_id =
+            is_template ? dg.templateRecords[i - dg.channelGroups.size()].recordId : cg.recordId;
         auto& g = index.m_groups[i];
         g.recordSize = cg.IsVlsd() || cg.IsVlsc() ? 0 : dg.RecordSize(cg);
-        if (index.GroupOf(cg.recordId) != npos) {
+        if (index.GroupOf(record_id) != npos) {
             diagnostics.Warning({"CG", cg.fileOffset}, "record ID {} is used by several channel groups; ignored",
-                                cg.recordId);
+                                record_id);
             continue;
         }
-        if (cg.recordId < index.m_smallIds.size()) {
-            index.m_smallIds[NarrowCast<std::size_t>(cg.recordId)] = i;
+        if (record_id < index.m_smallIds.size()) {
+            index.m_smallIds[NarrowCast<std::size_t>(record_id)] = i;
         } else {
-            index.m_largeIds.emplace(cg.recordId, i);
+            index.m_largeIds.emplace(record_id, i);
         }
     }
 

@@ -23,8 +23,10 @@ namespace detail {
 struct SampleReaderImpl;
 }
 
-/// Streams the values of several numeric channels of one channel group in
-/// chunks, decoding each record once. Memory use is bounded by the chunk size,
+/// Streams the values of several numeric channels of one channel group (or of
+/// its logical group: groups linked by remote masters, e.g. column-oriented
+/// storage) in chunks, decoding each record once. Array element handles are
+/// accepted. Memory use is bounded by the chunk size,
 /// so files larger than RAM can be processed.
 ///
 /// \code
@@ -38,7 +40,7 @@ class MDF_API SampleReader
 {
 public:
     /// Throws mdf::Error(errc::InvalidArgument) if a channel does not belong
-    /// to `group` or is not numeric, and the errors listed for Channel::ReadRaw.
+    /// to `group` or its logical group or is not numeric, and the errors listed for Channel::ReadRaw.
     SampleReader(const ChannelGroup& group, std::span<const Channel> channels, SampleRange range = {},
                  std::size_t chunk_size = 65536);
     SampleReader(const ChannelGroup& group, std::initializer_list<Channel> channels, SampleRange range = {},

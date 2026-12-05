@@ -47,9 +47,12 @@ ChannelDecoder::ChannelDecoder(const model::DataGroup& dg, const model::ChannelG
         m_indexScale = ch.samplingRate > 0.0 ? ch.samplingRate : 1.0;
         return;
     case ChannelType::MaximumLength:
-        Unsupported(ch, "maximum length data (MLSD) channels are");
+        m_maximumLength = true;
+        break;
     case ChannelType::VariableLengthSize:
-        Unsupported(ch, "variable length signal data with size channel (VLSC) is");
+        m_vlsc = true;
+        m_vlsd = true;
+        break;
     case ChannelType::VariableLength:
         m_vlsd = true;
         break;
@@ -107,6 +110,9 @@ ChannelDecoder::ChannelDecoder(const model::DataGroup& dg, const model::ChannelG
         Unsupported(ch, std::format("data type {} is", static_cast<unsigned>(ch.dataType)));
     }
 
+    if (m_maximumLength && m_class != ValueClass::Text && m_class != ValueClass::Bytes) {
+        Invalid(ch, "maximum length (MLSD) channels require a string or byte array data type");
+    }
     if (m_vlsd && m_class != ValueClass::Text && m_class != ValueClass::Bytes) {
         m_class = ValueClass::Bytes; // numeric VLSD values: raw bytes only
     }

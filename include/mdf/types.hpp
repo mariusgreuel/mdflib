@@ -132,6 +132,33 @@ enum class BusType : std::uint8_t
     Usb = 8,
 };
 
+/// Semantics of a channel array (ca_type).
+enum class ArrayType : std::uint8_t
+{
+    Array = 0,
+    ScalingAxis = 1,
+    LookUp = 2,
+    IntervalAxis = 3,
+    ClassificationResult = 4,
+};
+
+/// Where the elements of a channel array are stored (ca_storage).
+enum class ArrayStorage : std::uint8_t
+{
+    CnTemplate = 0, ///< all elements in the same record
+    CgTemplate = 1, ///< one record ID per element, in an unsorted data group
+    DgTemplate = 2, ///< one data block per element
+    /// MDF 3 channel dependency (CDBLOCK): every element is a channel of its own.
+    ChannelReferences = 255,
+};
+
+/// Storage layout of a channel group written by mdf::Writer.
+enum class DataLayout : std::uint8_t
+{
+    Row,    ///< one record with all channels per sample (DT blocks)
+    Column, ///< one channel group per channel, linked by remote masters (LD/DV/DI blocks, MDF 4.20+)
+};
+
 /// Human-readable names; "unknown" for values not defined above.
 [[nodiscard]] MDF_API std::string_view ToString(ChannelType value) noexcept;
 [[nodiscard]] MDF_API std::string_view ToString(SyncType value) noexcept;
@@ -139,5 +166,7 @@ enum class BusType : std::uint8_t
 [[nodiscard]] MDF_API std::string_view ToString(ConversionType value) noexcept;
 [[nodiscard]] MDF_API std::string_view ToString(SourceType value) noexcept;
 [[nodiscard]] MDF_API std::string_view ToString(BusType value) noexcept;
+[[nodiscard]] MDF_API std::string_view ToString(ArrayType value) noexcept;
+[[nodiscard]] MDF_API std::string_view ToString(ArrayStorage value) noexcept;
 
 } // namespace mdf

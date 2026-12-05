@@ -8,6 +8,7 @@
 
 #include "detail/access.hpp"
 #include "detail/conv/converter.hpp"
+#include "detail/data/channel_reader.hpp"
 #include "detail/diagnostics.hpp"
 #include "detail/file_impl.hpp"
 #include "detail/model/model.hpp"
@@ -92,9 +93,23 @@ bool Channel::IsMaster() const noexcept
     return m_ch->type == ChannelType::Master || m_ch->type == ChannelType::VirtualMaster;
 }
 
+namespace {
+
+/// Offsets of an element handle (no shift for other handles or on error).
+detail::ElementLayout LayoutOf(const detail::Access::ChannelParts& p) noexcept
+{
+    try {
+        return detail::ResolveElement(p.file->model, *p.dg, *p.cg, *p.ch, p.element);
+    } catch (...) {
+        return {};
+    }
+}
+
+} // namespace
+
 std::uint32_t Channel::ByteOffset() const noexcept
 {
-    return m_ch->byteOffset;
+    return static_cast<std::uint32_t>(std::int64_t{m_ch->byteOffset} + LayoutOf(Access::Parts(*this)).byteDelta);
 }
 std::uint8_t Channel::BitOffset() const noexcept
 {
@@ -118,7 +133,7 @@ bool Channel::HasInvalidationBit() const noexcept
 }
 std::uint32_t Channel::InvalidationBitPosition() const noexcept
 {
-    return m_ch->invalidationBitPos;
+    return static_cast<std::uint32_t>(m_ch->invalidationBitPos + LayoutOf(Access::Parts(*this)).bitDelta);
 }
 std::optional<std::uint8_t> Channel::Precision() const noexcept
 {

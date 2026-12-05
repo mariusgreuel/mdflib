@@ -58,6 +58,9 @@ struct WriterOptions
     Compression compression{};
     /// Uncompressed size of each data block in bytes (records are never split).
     std::size_t blockSize = std::size_t{4} << 20U;
+    /// Default layout of the channel groups. DataLayout::Column requires MDF
+    /// 4.20 or later; if no version is set, 4.20 is written.
+    DataLayout layout = DataLayout::Row;
     /// Written to the ID block (at most 8 characters are kept).
     std::string programId = "mdflib";
     /// Not owned; must outlive the Writer. Receives errors from the destructor.
@@ -226,8 +229,16 @@ public:
     /// Additional <common_properties> entry of the header comment.
     void SetProperty(std::string_view name, std::string_view value);
 
-    /// Adds a channel group (stored in its own data group, i.e. sorted).
+    /// Adds a channel group (stored in its own data group, i.e. sorted) with
+    /// the layout of WriterOptions::layout.
     [[nodiscard]] ChannelGroupWriter AddChannelGroup(std::string_view name = {}, std::string_view comment = {});
+    /// Adds a channel group with the given layout. DataLayout::Column stores
+    /// the master channels in one channel group and every other channel in a
+    /// channel group of its own (each in its own data group, LD/DV/DI blocks),
+    /// linked to the master's group as remote master. Requires MDF 4.20 or
+    /// later; throws errc::InvalidArgument otherwise.
+    [[nodiscard]] ChannelGroupWriter AddChannelGroup(std::string_view name, std::string_view comment,
+                                                     DataLayout layout);
 
     /// Writes remaining data and all metadata and closes the file. Throws
     /// mdf::Error on I/O failure and mdf::OperationCancelled. Afterwards the

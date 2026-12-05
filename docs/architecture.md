@@ -227,12 +227,15 @@ Channel::Read* / SampleReader
    └─ ChannelReader (detail/data/channel_reader.*)       one per call / per reader
         ├─ GroupReader  (group_reader.*)  records of a DG, chunked, count clipped
         │    ├─ UnsortedIndex (unsorted_index.*) unsorted DGs: sparse positions per CG, per File
-        │    └─ DataStream (data_stream.*) DT | DZ | [HL→]DL→(DT|DZ)… → fragments
+        │    └─ DataStream (data_stream.*) [GD→] DT | DZ | [HL→]DL→(DT|DZ)… → fragments,
+        │         │                       or LD→(DV|DZ)…+(DI|DZ)… → value + invalidation streams
         │         ├─ codec (detail/codec/codec.*) inflate / zstd / lz4 + un-transpose
         │         └─ BlockCache (block_cache.*) per File, LRU by DZ offset, byte budget
         ├─ ChannelDecoder (channel_decoder.*) value class, BitLayout, field bytes, invalidation
         ├─ Converter (detail/conv/converter.*) CC evaluation; Formula (formula.*) for cc_type 3
-        └─ SignalData (group_reader.*)    VLSD: SD/DZ blocks (UINT32 len, bytes) or a VLSD CG
+        ├─ SignalData (group_reader.*)    VLSD: SD/DZ blocks (UINT32 len, bytes) or a VLSD CG;
+        │                                  VLSC: VD blocks (no length) or a VLSC CG
+        └─ SizeReader (channel_reader.*)  MLSD/VLSC size channel, maybe in another CG
 ```
 
 - **DataStream** reads only block headers (`Block::ReadHeader`), so huge DT blocks are never
@@ -253,7 +256,21 @@ Channel::Read* / SampleReader
   gathers a chunk's records (record IDs included, so the decoders are unchanged) from the
   nearest index entry, or from its cursor. VLSD channel groups are read as the n-th VL record
   of sample n.
-- **Not supported yet** (`errc::UnsupportedFeature`): LD/DV/DI, MLSD, VLSC, custom compression (254).
+- **Column storage** (decision D24): `DataStream::OpenColumns` resolves an LD chain (or a single
+  DV block) into a value and an invalidation stream with the same block cuts; `GroupReader`
+  interleaves them into ordinary records per chunk. LD time/angle/distance values are kept as
+  block hints for `FindSampleRange`.
+- **Logical groups and compositions** (D24): `model::ResolveReferences` (`detail/model/resolve.*`)
+  runs after parsing. It resolves remote masters (`mainDg`/`mainCg`, `sampleLimit`), size
+  channels, array axes and quantities, and MDF 3 CD references. Structure members are
+  channels of the flat group list (`parent`, `members`, `array`); array elements are channel
+  handles with an element index. `ResolveElement`
+  turns an element index into a byte/bit offset shift and, for CG/DG templates, a
+  `RecordSelector` (record ID or data link and cycle count) for `GroupReader`.
+- **Not supported yet:** custom compression (254) is `errc::UnsupportedFeature` when read.
+  Logged once at `info` level when parsing, and skipped: channel lists, variants, unions and
+  data streams (CL/CV/CU/DS), dynamic array sizes (the maximum size is used), sample reduction
+  (SR), channel attachments, VAX floating-point channels (MDF 3).
 
 ## 8. Threading
 
@@ -273,3 +290,7 @@ locked. `GroupReader`, `SampleReader` and `Writer` are single-threaded objects.
   region per data group: the first stream to flush writes into the file, the others spool to
   `SpoolFile`s that `Finalize()` copies in. Metadata is MDF 3 blocks without alignment, and the
   file is limited to 4 GiB.
+- **Column output** (D24): `StartColumns` splits the group into a main column (master and
+  virtual channels) and one column per other channel. `AppendColumns` copies each record's fields
+  into the columns, and `ColumnStream` cuts DV/DI blocks at the same records and writes the LD
+  block (sample offsets, time hints, zip info for 4.30) in `Finalize()`.

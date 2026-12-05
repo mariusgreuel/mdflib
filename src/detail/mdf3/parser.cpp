@@ -9,11 +9,13 @@
 
 #include "detail/diagnostics.hpp"
 #include "detail/io/file_source.hpp"
+#include "detail/model/resolve.hpp"
 #include "detail/util/byte_reader.hpp"
 #include "detail/util/cancellation.hpp"
 #include "detail/util/narrow.hpp"
 #include "detail/util/text.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <chrono>
 #include <format>
@@ -208,6 +210,7 @@ public:
         const std::uint64_t dg_first = ParseHeader(hd);
         WalkChain(dg_first, "DG", "data group", dg_size,
                   [&](const Block& dg) { m_file.dataGroups.push_back(ParseDataGroup(dg)); });
+        model::ResolveReferences(m_file, m_diag);
         return std::move(m_file);
     }
 
@@ -516,9 +519,68 @@ private:
         }
         ch.source = ParseSource(ce, ctx);
         if (cd != nil) {
-            ReportOnce("channel dependencies (CD blocks)", ctx);
+            ch.array = ParseDependency(cd, ctx);
         }
         return ch;
+    }
+
+    /// CD block: the element channels of a compound signal, as an array with
+    /// ArrayStorage::ChannelReferences. Broken blocks are logged and ignored.
+    model::Index ParseDependency(std::uint64_t link, const LogContext& owner)
+    {
+        try {
+            const Block cd = ReadExpected(link, "CD", "dependency", 8);
+            auto r = cd.Reader(m_order);
+            const std::uint16_t type = r.U16();
+            const std::uint16_t count = r.U16();
+            if (type == 0 || count == 0) {
+                return model::no_index;
+            }
+            if (cd.Size() < 8U + 12U * count) {
+                throw Error(errc::FormatError, "CD block too short for its dependencies", link);
+            }
+            model::ChannelArray array;
+            array.storage = ArrayStorage::ChannelReferences;
+            std::vector<std::uint64_t> groups;
+            for (std::uint16_t i = 0; i < count; ++i) {
+                (void)r.U32(); // DG
+                const std::uint64_t cg = r.U32();
+                array.elementLinks.push_back(r.U32());
+                if (std::find(groups.begin(), groups.end(), cg) == groups.end()) {
+                    groups.push_back(cg);
+                }
+            }
+            if (type >= 256) {
+                const std::size_t ndim = type - 256U;
+                std::uint64_t product = ndim == 0 ? 0 : 1;
+                if (cd.Size() >= 8U + 12U * count + 2U * ndim) {
+                    for (std::size_t d = 0; d < ndim; ++d) {
+                        array.dimensions.push_back(r.U16());
+                        product *= array.dimensions.back();
+                    }
+                }
+                if (product != count) {
+                    m_diag.Warning(cd.Context(), "dimensions do not match the {} dependencies; one dimension is used",
+                                   count);
+                    array.dimensions.assign(1, count);
+                }
+            } else if (type == 2 && groups.size() > 1 && count % groups.size() == 0) {
+                array.dimensions = {groups.size(), count / groups.size()};
+            } else {
+                array.dimensions = {count};
+            }
+            array.byteFactors.assign(array.dimensions.size(), 0);
+            array.bitFactors.assign(array.dimensions.size(), 0);
+            const auto index = static_cast<model::Index>(m_file.arrays.size());
+            m_file.arrays.push_back(std::move(array));
+            return index;
+        } catch (const Error& e) {
+            if (!IsRecoverable(e)) {
+                throw;
+            }
+            m_diag.Warning(owner, "channel dependency ignored: {}", e.what());
+            return model::no_index;
+        }
     }
 
     // --- CE / CC -----------------------------------------------------------

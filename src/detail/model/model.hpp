@@ -91,6 +91,74 @@ struct Conversion
     std::uint64_t fileOffset = 0;
 };
 
+/// Location of a channel: indices into File::dataGroups, DataGroup::channelGroups
+/// and ChannelGroup::channels.
+struct ChannelRef
+{
+    Index dg = no_index;
+    Index cg = no_index;
+    Index ch = no_index;
+
+    [[nodiscard]] bool IsValid() const noexcept { return ch != no_index; }
+    friend bool operator==(const ChannelRef&, const ChannelRef&) = default;
+};
+
+/// A channel array (MDF 4 CABLOCK chain, MDF 3 CDBLOCK), attached to the
+/// channel that is its first element ("template").
+///
+/// Dimensions are flattened: a chain of CN-template CABLOCKs (array of
+/// arrays) adds its dimensions after those of the first CABLOCK (spec 6.21.2).
+/// Element k is the row-major flat index over all dimensions. The first
+/// `templateDims` dimensions select a CG/DG-template element; all others
+/// shift the byte offset and invalidation bit position of the template.
+struct ChannelArray
+{
+    ArrayType type = ArrayType::Array;
+    ArrayStorage storage = ArrayStorage::CnTemplate;
+    std::uint32_t flags = 0;              ///< ca_flags of the first CABLOCK
+    std::vector<std::uint64_t> dimensions; ///< N(d) for all dimensions
+    std::size_t templateDims = 0;
+    std::vector<std::int64_t> byteFactors;  ///< f(d) per dimension (0 for template dimensions)
+    std::vector<std::uint64_t> bitFactors;  ///< invalidation bit factors per dimension
+    std::vector<std::vector<double>> axisValues; ///< fixed axes (raw), per dimension of the first CABLOCK
+    std::vector<Index> axisConversions;          ///< per dimension of the first CABLOCK (or empty)
+    std::vector<ChannelRef> axes;                ///< axis channels, per dimension (or empty)
+    std::vector<ChannelRef> inputQuantities;     ///< per dimension (or empty)
+    ChannelRef outputQuantity;
+    ChannelRef comparisonQuantity;
+    std::vector<std::uint64_t> cycleCounts; ///< CG/DG template: per template element
+    std::vector<std::uint64_t> dataLinks;   ///< DG template: per template element
+    /// CG template: index of element 1 in DataGroup::templateRecords.
+    std::size_t firstTemplateRecord = 0;
+    std::vector<ChannelRef> elements; ///< MDF 3 CDBLOCK: the element channels
+
+    // Links resolved after parsing (CN block offsets; 0 = none).
+    std::vector<std::uint64_t> axisLinks;
+    std::vector<std::uint64_t> inputLinks;
+    std::uint64_t outputLink = 0;
+    std::uint64_t comparisonLink = 0;
+    std::vector<std::uint64_t> elementLinks;
+
+    /// Number of elements (product of the dimensions).
+    [[nodiscard]] std::uint64_t ElementCount() const noexcept
+    {
+        std::uint64_t n = 1;
+        for (const auto d : dimensions) {
+            n *= d;
+        }
+        return dimensions.empty() ? 0 : n;
+    }
+    /// Number of elements selected by the template dimensions.
+    [[nodiscard]] std::uint64_t TemplateCount() const noexcept
+    {
+        std::uint64_t n = 1;
+        for (std::size_t d = 0; d < templateDims && d < dimensions.size(); ++d) {
+            n *= dimensions[d];
+        }
+        return n;
+    }
+};
+
 struct Channel
 {
     std::string name;
@@ -112,10 +180,17 @@ struct Channel
     Index conversion = no_index;
     Index source = no_index;
     std::uint64_t dataLink = 0;        ///< cn_data (signal data / referenced block), interpreted later
-    std::uint64_t compositionLink = 0; ///< cn_composition (not yet supported)
+    std::uint64_t compositionLink = 0; ///< cn_composition
+    std::uint64_t sizeLink = 0;        ///< size channel (MLSD: cn_data, VLSC: cn_cn_size)
+    ChannelRef size;                   ///< resolved size channel
     /// Virtual channels: raw value = sample index * samplingRate if > 0 (MDF 3
     /// virtual time channel), otherwise the sample index (MDF 4).
     double samplingRate = 0.0;
+    /// Compositions: channels of a group form a flat list in depth-first order;
+    /// structure members and array-of-structure members follow their parent.
+    Index parent = no_index;
+    std::vector<Index> members;
+    Index array = no_index; ///< index into File::arrays
     std::uint64_t fileOffset = 0;
 };
 
@@ -132,6 +207,12 @@ struct ChannelGroup
     std::uint32_t invalidationBytes = 0;
     std::vector<Channel> channels;
     Index master = no_index; ///< index into channels
+    /// Remote master (cg_cg_master): the main channel group of the logical group.
+    std::uint64_t remoteMasterLink = 0;
+    Index mainDg = no_index;
+    Index mainCg = no_index;
+    /// Samples readable in the logical group (smallest cycle count of its members).
+    std::uint64_t sampleLimit = UINT64_MAX;
     std::uint64_t fileOffset = 0;
 
     [[nodiscard]] bool IsVlsd() const noexcept { return (flags & 0x01U) != 0; }
@@ -154,7 +235,18 @@ struct DataGroup
     bool rawData = false;
     std::uint64_t dataLink = 0;
     std::vector<ChannelGroup> channelGroups;
+    /// CG-template array elements 1..N-1: extra record IDs with the layout of
+    /// channel group `cg`. In the unsorted index they follow the channel groups.
+    struct TemplateRecord
+    {
+        std::uint64_t recordId = 0;
+        Index cg = no_index;
+    };
+    std::vector<TemplateRecord> templateRecords;
     std::uint64_t fileOffset = 0;
+
+    /// Several kinds of records share the data block (record IDs required).
+    [[nodiscard]] bool IsUnsorted() const noexcept { return channelGroups.size() > 1 || !templateRecords.empty(); }
 
     /// Bytes per record of `cg` in the data block, record IDs included.
     [[nodiscard]] std::uint64_t RecordSize(const ChannelGroup& cg) const noexcept
@@ -176,6 +268,7 @@ struct File
     std::vector<DataGroup> dataGroups;
     std::vector<Conversion> conversions;
     std::vector<SourceInfo> sources;
+    std::vector<ChannelArray> arrays;
 };
 
 } // namespace mdf::detail::model

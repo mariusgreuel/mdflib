@@ -39,8 +39,12 @@ public:
     [[nodiscard]] bool IsNumeric() const noexcept { return m_class <= ValueClass::Index; }
     /// Integer input for conversion range semantics.
     [[nodiscard]] bool IsInteger() const noexcept { return m_class != ValueClass::Float; }
-    /// Value stored in signal data (SD); the record holds its offset.
+    /// Value stored in signal data (SD, or VD for VLSC); the record holds its offset.
     [[nodiscard]] bool IsVlsd() const noexcept { return m_vlsd; }
+    /// VLSC: the value's size comes from a size channel.
+    [[nodiscard]] bool IsVlsc() const noexcept { return m_vlsc; }
+    /// MLSD: only the first n bytes of the field are used (n from a size channel).
+    [[nodiscard]] bool IsMaximumLength() const noexcept { return m_maximumLength; }
     [[nodiscard]] TextEncoding Encoding() const noexcept { return m_encoding; }
     /// Virtual channels: raw value = sample index * IndexScale().
     [[nodiscard]] double IndexScale() const noexcept { return m_indexScale; }
@@ -86,6 +90,8 @@ private:
     Fast m_fast = Fast::None;
     TextEncoding m_encoding = TextEncoding::Utf8;
     bool m_vlsd = false;
+    bool m_vlsc = false;
+    bool m_maximumLength = false;
     bool m_allInvalid = false;
     bool m_hasInvalidationBit = false;
     std::uint32_t m_bitCount = 0;

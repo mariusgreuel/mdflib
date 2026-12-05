@@ -148,17 +148,21 @@ Then run the full test matrix and update D9 in [decisions.md](decisions.md).
 
 ## Tools
 
-`mdfgen [--records N] [--compression none|deflate|zstd|lz4] [--no-transpose] [--block-size BYTES] [--text] [--mdf3] <file>`
+`mdfgen [--records N] [--compression none|deflate|zstd|lz4] [--no-transpose] [--block-size BYTES] [--text] [--mdf3] [--columns] [--channels N] <file>`
 writes a synthetic file (time, counter, sine, optional text) for benchmarks and interoperability
-checks.
+checks. `--columns` writes column-oriented storage (MDF 4.20+), `--channels N` adds N uint32
+channels `c0`..`c(N-1)`.
 
-`mdfdump [--verbose] [--buffered] [--values N] [--scan] <file>` (built with
+`mdfdump [--verbose] [--buffered] [--values N] [--scan] [--read CHANNEL] <file>` (built with
 `MDF_BUILD_EXAMPLES`, output in `build/<preset>/bin`):
 - Without options, it prints version, header, history and the DG/CG/CN structure.
 - `--verbose` adds comments, sources, conversions and info-level diagnostics.
 - `--values N` prints the first N samples of every channel group, as text.
 - `--scan` streams all numeric channels with `SampleReader` and prints min/max per channel
   plus throughput. Use a release build for performance numbers.
+- `--read CHANNEL` reads all values of one channel and prints the time taken (the benchmark of
+  milestone 10).
+- Remote master groups, structure members, arrays and size channels are shown in the structure.
 
 Use it to check parser or decoder changes against real files manually.
 

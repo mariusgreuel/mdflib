@@ -130,12 +130,13 @@ std::size_t ReadNumbers(const ChannelReader& reader, SampleRange range, std::spa
 std::uint64_t Channel::AvailableSampleCount(std::stop_token stop) const
 {
     const detail::Diagnostics diagnostics(m_file->logger);
-    return detail::GroupReader(*m_file, *m_dg, *m_cg, diagnostics, stop).SampleCount();
+    const auto layout = detail::ResolveElement(m_file->model, *m_dg, *m_cg, *m_ch, m_element);
+    return detail::GroupReader(*m_file, *m_dg, *m_cg, diagnostics, stop, layout.selector).SampleCount();
 }
 
 std::size_t Channel::ReadRawInto(SampleRange range, std::span<double> out, std::stop_token stop) const
 {
-    const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop);
+    const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop, m_element);
     if (!reader.Decoder().IsNumeric()) {
         NotAvailable(*m_ch, "no numeric raw values (use ReadText or ReadBytes)");
     }
@@ -144,17 +145,17 @@ std::size_t Channel::ReadRawInto(SampleRange range, std::span<double> out, std::
 
 std::size_t Channel::ReadRawInto(SampleRange range, std::span<std::int64_t> out, std::stop_token stop) const
 {
-    return ReadRawIntegers(ChannelReader(*m_file, *m_dg, *m_cg, *m_ch, stop), range, out, stop);
+    return ReadRawIntegers(ChannelReader(*m_file, *m_dg, *m_cg, *m_ch, stop, m_element), range, out, stop);
 }
 
 std::size_t Channel::ReadRawInto(SampleRange range, std::span<std::uint64_t> out, std::stop_token stop) const
 {
-    return ReadRawIntegers(ChannelReader(*m_file, *m_dg, *m_cg, *m_ch, stop), range, out, stop);
+    return ReadRawIntegers(ChannelReader(*m_file, *m_dg, *m_cg, *m_ch, stop, m_element), range, out, stop);
 }
 
 std::size_t Channel::ReadPhysicalInto(SampleRange range, std::span<double> out, std::stop_token stop) const
 {
-    const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop);
+    const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop, m_element);
     RequirePhysicalNumbers(reader);
     if (reader.Decoder().IsNumeric()) {
         return ReadNumbers(reader, range, out, true, stop);
@@ -168,7 +169,7 @@ std::size_t Channel::ReadPhysicalInto(SampleRange range, std::span<double> out, 
 
 std::vector<double> Channel::ReadRaw(SampleRange range, std::stop_token stop) const
 {
-    const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop);
+    const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop, m_element);
     if (!reader.Decoder().IsNumeric()) {
         NotAvailable(*m_ch, "no numeric raw values (use ReadText or ReadBytes)");
     }
@@ -180,7 +181,7 @@ std::vector<double> Channel::ReadRaw(SampleRange range, std::stop_token stop) co
 std::vector<double> Channel::ReadPhysical(SampleRange range, std::stop_token stop) const
 {
     std::vector<double> values;
-    const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop);
+    const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop, m_element);
     RequirePhysicalNumbers(reader);
     values.resize(reader.Group().ClipCount(range.first, range.count));
     if (reader.Decoder().IsNumeric()) {
@@ -196,7 +197,7 @@ std::vector<double> Channel::ReadPhysical(SampleRange range, std::stop_token sto
 
 std::vector<std::string> Channel::ReadText(SampleRange range, std::stop_token stop) const
 {
-    const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop);
+    const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop, m_element);
     const auto& decoder = reader.Decoder();
     if (decoder.Class() == ValueClass::Bytes) {
         NotAvailable(*m_ch, "byte array values have no text representation (use ReadBytes)");
@@ -224,7 +225,7 @@ std::vector<std::string> Channel::ReadText(SampleRange range, std::stop_token st
 
 std::vector<std::vector<std::byte>> Channel::ReadBytes(SampleRange range, std::stop_token stop) const
 {
-    const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop);
+    const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop, m_element);
     std::vector<std::vector<std::byte>> values(reader.Group().ClipCount(range.first, range.count));
     detail::ViewBuffer scratch;
     ForEachRecord(reader, range, values.size(), stop, [&](const std::byte* record, std::uint64_t index, std::size_t i) {
@@ -236,10 +237,11 @@ std::vector<std::vector<std::byte>> Channel::ReadBytes(SampleRange range, std::s
 
 std::vector<std::uint8_t> Channel::ReadInvalid(SampleRange range, std::stop_token stop) const
 {
-    const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop);
+    const ChannelReader reader(*m_file, *m_dg, *m_cg, *m_ch, stop, m_element);
     std::vector<std::uint8_t> invalid(reader.Group().ClipCount(range.first, range.count));
-    ForEachRecord(reader, range, invalid.size(), stop, [&](const std::byte* record, std::uint64_t, std::size_t i) {
-        invalid[i] = reader.Decoder().IsInvalid(record) ? 1U : 0U;
+    ForEachRecord(reader, range, invalid.size(), stop,
+                  [&](const std::byte* record, std::uint64_t index, std::size_t i) {
+                      invalid[i] = reader.IsInvalid(record, index) ? 1U : 0U;
     });
     return invalid;
 }

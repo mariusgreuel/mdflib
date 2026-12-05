@@ -10,10 +10,12 @@
 #include "detail/diagnostics.hpp"
 #include "detail/io/file_source.hpp"
 #include "detail/mdf4/block.hpp"
+#include "detail/model/resolve.hpp"
 #include "detail/util/cancellation.hpp"
 
 #include <pugixml.hpp>
 
+#include <limits>
 #include <format>
 #include <optional>
 #include <string>
@@ -45,6 +47,9 @@ constexpr std::size_t cg_link_count = 6;
 constexpr std::size_t si_link_count = 3;
 constexpr std::size_t cn_link_count = 8;
 constexpr std::size_t cc_link_count = 4;
+
+constexpr std::size_t ca_fixed_data_size = 16;
+constexpr unsigned max_composition_depth = 16;
 
 /// Only content errors in optional blocks are recoverable; OS I/O failures and
 /// cancellation always propagate.
@@ -106,6 +111,7 @@ public:
         ParseHistory(hd.Link(1));
         WalkChain(hd.Link(0), "DG", "data group", 0,
                   [&](const Block& dg) { m_file.dataGroups.push_back(ParseDataGroup(dg)); });
+        model::ResolveReferences(m_file, m_diag);
         return std::move(m_file);
     }
 
@@ -314,7 +320,39 @@ private:
 
         WalkChain(dgb.Link(1), "CG", "channel group", 0,
                   [&](const Block& cg) { dg.channelGroups.push_back(ParseChannelGroup(cg)); });
+        RegisterTemplateRecords(dg, ContextOf(dgb));
         return dg;
+    }
+
+    /// CG-template arrays: elements 1..N-1 use record IDs cg_record_id + k.
+    void RegisterTemplateRecords(model::DataGroup& dg, const LogContext& ctx)
+    {
+        for (model::Index g = 0; g < dg.channelGroups.size(); ++g) {
+            const auto& cg = dg.channelGroups[g];
+            for (const auto& ch : cg.channels) {
+                if (ch.array == model::no_index) {
+                    continue;
+                }
+                auto& array = m_file.arrays[ch.array];
+                if (array.storage == ArrayStorage::DgTemplate && !array.dataLinks.empty() &&
+                    array.dataLinks.front() != dg.dataLink) {
+                    m_diag.Warning(ctx, "array '{}': ca_data[0] differs from dg_data; dg_data is used", ch.name);
+                    array.dataLinks.front() = dg.dataLink;
+                }
+                if (array.storage != ArrayStorage::CgTemplate) {
+                    continue;
+                }
+                if (dg.recordIdSize == 0) {
+                    m_diag.Warning(ctx, "array '{}' with CG template storage in a data group without record IDs",
+                                   ch.name);
+                }
+                array.firstTemplateRecord = dg.templateRecords.size();
+                const std::uint64_t n = array.TemplateCount();
+                for (std::uint64_t k = 1; k < n; ++k) {
+                    dg.templateRecords.push_back({cg.recordId + k, g});
+                }
+            }
+        }
     }
 
     model::ChannelGroup ParseChannelGroup(const Block& cgb)
@@ -342,8 +380,16 @@ private:
         if (cgb.Link(4) != nil) {
             ReportOnce("sample reduction (SR blocks)", ctx);
         }
-        if (remote_master) {
-            ReportOnce("remote master channel groups", ctx);
+        if (remote_master && cgb.Link(6) != nil) {
+            const auto master = Block::ReadHeader(m_source, cgb.Link(6));
+            if (master.Type() != "CG") {
+                throw Error(errc::InvalidLink,
+                            std::format("remote master link points to a ##{} block, expected ##CG", master.Type()),
+                            cgb.Offset());
+            }
+            if (cgb.Link(6) != cgb.Offset()) {
+                cg.remoteMasterLink = cgb.Link(6);
+            }
         }
 
         if (cg.IsVlsd() || cg.IsVlsc()) {
@@ -353,11 +399,13 @@ private:
             return cg;
         }
 
-        WalkChain(cgb.Link(1), "CN", "channel", 0, [&](const Block& cn) { cg.channels.push_back(ParseChannel(cn)); });
+        WalkChain(cgb.Link(1), "CN", "channel", 0,
+                  [&](const Block& cn) { (void)ParseChannelTree(cn, cg.channels, model::no_index, 0); });
 
         for (std::size_t i = 0; i < cg.channels.size(); ++i) {
             const auto& ch = cg.channels[i];
-            if (ch.type != ChannelType::Master && ch.type != ChannelType::VirtualMaster) {
+            if (ch.parent != model::no_index ||
+                (ch.type != ChannelType::Master && ch.type != ChannelType::VirtualMaster)) {
                 continue;
             }
             const bool better = cg.master == model::no_index ||
@@ -429,13 +477,238 @@ private:
         if (ch.bitOffset > 7U) {
             m_diag.Warning(ctx, "invalid bit offset {}", ch.bitOffset);
         }
-        if (ch.compositionLink != nil) {
-            ReportOnce("channel compositions (structures, arrays, ...)", ctx);
+        if (ch.type == ChannelType::MaximumLength) {
+            ch.sizeLink = ch.dataLink;
+        } else if (vlsc) {
+            ch.sizeLink = cnb.Link(cn_link_count + attachment_count + (default_x ? 3U : 0U));
         }
         if (attachment_count != 0) {
             ReportOnce("channel attachments", ctx);
         }
         return ch;
+    }
+
+    /// Parses a channel and its composition (structure members, array) into
+    /// `out` (depth-first); returns the channel's index.
+    model::Index ParseChannelTree(const Block& cnb, std::vector<model::Channel>& out, model::Index parent,
+                                  unsigned depth)
+    {
+        const auto index = static_cast<model::Index>(out.size());
+        out.push_back(ParseChannel(cnb));
+        out[index].parent = parent;
+        if (parent != model::no_index) {
+            out[parent].members.push_back(index);
+        }
+        if (out[index].compositionLink != nil) {
+            ParseComposition(out[index].compositionLink, out, index, depth + 1U, ContextOf(cnb));
+        }
+        return index;
+    }
+
+    void ParseComposition(std::uint64_t link, std::vector<model::Channel>& out, model::Index owner, unsigned depth,
+                          const LogContext& ctx)
+    {
+        if (depth > max_composition_depth) {
+            throw Error(errc::FormatError, "channel composition nested too deeply", link);
+        }
+        const std::string type(Block::ReadHeader(m_source, link).Type()); // the header is a temporary
+        if (type == "CN") {
+            WalkChain(link, "CN", "structure member", 0,
+                      [&](const Block& cn) { (void)ParseChannelTree(cn, out, owner, depth); });
+        } else if (type == "CA") {
+            ParseArray(link, out, owner, depth, ctx);
+        } else if (type == "CL" || type == "CV" || type == "CU" || type == "DS") {
+            ReportOnce("channel lists, variants, unions and data streams (CL/CV/CU/DS blocks)", ctx);
+        } else {
+            m_diag.Warning(ctx, "composition link points to a ##{} block; ignored", type);
+        }
+    }
+
+    /// Reads `count` link triples starting at link `first`; keeps the CN links.
+    static std::vector<std::uint64_t> ChannelLinks(const Block& block, std::size_t first, std::size_t count)
+    {
+        std::vector<std::uint64_t> links;
+        for (std::size_t i = 0; i < count; ++i) {
+            links.push_back(block.Link(first + 3U * i + 2U));
+        }
+        return links;
+    }
+
+    static std::uint64_t CheckedProduct(const std::vector<std::uint64_t>& dims, std::uint64_t offset)
+    {
+        std::uint64_t n = 1;
+        for (const auto d : dims) {
+            if (d == 0 || n > std::numeric_limits<std::uint32_t>::max() / d) {
+                throw Error(errc::FormatError, "invalid channel array dimensions", offset);
+            }
+            n *= d;
+        }
+        return n;
+    }
+
+    /// Parses a CABLOCK chain (array of arrays: CN template dimensions are
+    /// appended, spec 6.21.2) and attaches it to channel `owner`.
+    void ParseArray(std::uint64_t link, std::vector<model::Channel>& out, model::Index owner, unsigned depth,
+                    const LogContext& ctx)
+    {
+        model::ChannelArray array;
+        bool first = true;
+        std::unordered_set<std::uint64_t> visited;
+        for (std::uint64_t next = link; next != nil;) {
+            ThrowIfCancelled(m_stop);
+            if (!visited.insert(next).second || ++depth > max_composition_depth) {
+                throw Error(errc::FormatError, "cycle in channel array composition", next);
+            }
+            const Block ca = ReadExpected(next, "CA", "channel array");
+            RequireData(ca, ca_fixed_data_size);
+            auto r = ca.DataReader();
+            const auto type = static_cast<ArrayType>(r.U8());
+            const auto storage = static_cast<ArrayStorage>(r.U8());
+            const std::uint16_t ndim = r.U16();
+            const std::uint32_t flags = r.U32();
+            const std::int32_t byte_base = r.I32();
+            const std::uint32_t bit_base = r.U32();
+            if (ndim == 0) {
+                throw Error(errc::FormatError, "channel array without dimensions", ca.Offset());
+            }
+            if (static_cast<unsigned>(storage) > 2U) {
+                throw Error(errc::FormatError,
+                            std::format("unknown array storage type {}", static_cast<unsigned>(storage)), ca.Offset());
+            }
+            RequireData(ca, ca_fixed_data_size + 8U * ndim);
+            std::vector<std::uint64_t> dims(ndim);
+            std::uint64_t axis_count = 0;
+            for (auto& d : dims) {
+                d = r.U64();
+                axis_count += d;
+            }
+            const std::uint64_t count = CheckedProduct(dims, ca.Offset());
+            const bool dynamic = (flags & 0x01U) != 0;
+            const bool input = (flags & 0x02U) != 0;
+            const bool output = (flags & 0x04U) != 0;
+            const bool comparison = (flags & 0x08U) != 0;
+            const bool axis = (flags & 0x10U) != 0;
+            const bool fixed_axis = (flags & 0x20U) != 0;
+            const bool inverse = (flags & 0x40U) != 0;
+            const bool templ = storage != ArrayStorage::CnTemplate;
+
+            std::size_t links = 1U + (storage == ArrayStorage::DgTemplate ? count : 0U);
+            const std::size_t dynamic_first = links;
+            links += dynamic ? 3U * ndim : 0U;
+            const std::size_t input_first = links;
+            links += input ? 3U * ndim : 0U;
+            const std::size_t output_first = links;
+            links += output ? 3U : 0U;
+            const std::size_t comparison_first = links;
+            links += comparison ? 3U : 0U;
+            const std::size_t conversion_first = links;
+            links += axis ? ndim : 0U;
+            const std::size_t axis_first = links;
+            links += axis && !fixed_axis ? 3U * ndim : 0U;
+            (void)dynamic_first;
+            CheckLinks(ca, links);
+            RequireData(ca, ca_fixed_data_size + 8U * ndim + (fixed_axis ? 8U * axis_count : 0U) +
+                                (templ ? 8U * count : 0U));
+
+            if (!first && templ) {
+                m_diag.Warning(ContextOf(ca), "nested channel array must use CN template storage; ignored");
+                break;
+            }
+            if (first && templ && (out[owner].parent != model::no_index)) {
+                m_diag.Warning(ContextOf(ca),
+                               "CG/DG template storage is only allowed for direct children of a channel group; "
+                               "array ignored");
+                return;
+            }
+            if (dynamic) {
+                ReportOnce("dynamic array sizes (the maximum size is used)", ContextOf(ca));
+            }
+
+            // Factors f(d) (spec 6.20, "Calculation of Byte offsets").
+            std::vector<std::int64_t> byte_factors(ndim, 0);
+            std::vector<std::uint64_t> bit_factors(ndim, 0);
+            if (!templ) {
+                std::int64_t fb = byte_base;
+                std::uint64_t fi = bit_base;
+                if (inverse) {
+                    for (std::size_t d = 0; d < ndim; ++d) {
+                        byte_factors[d] = fb;
+                        bit_factors[d] = fi;
+                        fb *= static_cast<std::int64_t>(dims[d]);
+                        fi *= dims[d];
+                    }
+                } else {
+                    for (std::size_t d = ndim; d-- > 0;) {
+                        byte_factors[d] = fb;
+                        bit_factors[d] = fi;
+                        fb *= static_cast<std::int64_t>(dims[d]);
+                        fi *= dims[d];
+                    }
+                }
+            }
+
+            if (first) {
+                array.type = type;
+                array.storage = storage;
+                array.flags = flags;
+                array.templateDims = templ ? ndim : 0U;
+                if (fixed_axis) {
+                    for (const auto d : dims) {
+                        std::vector<double> values(d);
+                        for (auto& v : values) {
+                            v = r.F64();
+                        }
+                        array.axisValues.push_back(std::move(values));
+                    }
+                }
+                if (templ) {
+                    array.cycleCounts.resize(count);
+                    for (auto& c : array.cycleCounts) {
+                        c = r.U64();
+                    }
+                }
+                if (storage == ArrayStorage::DgTemplate) {
+                    for (std::size_t k = 0; k < count; ++k) {
+                        array.dataLinks.push_back(ca.Link(1U + k));
+                    }
+                }
+                if (input) {
+                    array.inputLinks = ChannelLinks(ca, input_first, ndim);
+                }
+                if (output) {
+                    array.outputLink = ca.Link(output_first + 2U);
+                }
+                if (comparison) {
+                    array.comparisonLink = ca.Link(comparison_first + 2U);
+                }
+                if (axis) {
+                    for (std::size_t d = 0; d < ndim; ++d) {
+                        array.axisConversions.push_back(ParseConversion(ca.Link(conversion_first + d), ContextOf(ca)));
+                    }
+                    if (!fixed_axis) {
+                        array.axisLinks = ChannelLinks(ca, axis_first, ndim);
+                    }
+                }
+            }
+            array.dimensions.insert(array.dimensions.end(), dims.begin(), dims.end());
+            array.byteFactors.insert(array.byteFactors.end(), byte_factors.begin(), byte_factors.end());
+            array.bitFactors.insert(array.bitFactors.end(), bit_factors.begin(), bit_factors.end());
+            (void)CheckedProduct(array.dimensions, ca.Offset());
+            first = false;
+
+            next = nil;
+            if (const std::uint64_t composition = ca.Link(0); composition != nil) {
+                const std::string composed(Block::ReadHeader(m_source, composition).Type());
+                if (composed == "CA") {
+                    next = composition;
+                } else {
+                    ParseComposition(composition, out, owner, depth + 1U, ContextOf(ca));
+                }
+            }
+        }
+        out[owner].array = static_cast<model::Index>(m_file.arrays.size());
+        m_file.arrays.push_back(std::move(array));
+        (void)ctx;
     }
 
     // --- SI / CC -----------------------------------------------------------

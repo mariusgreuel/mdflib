@@ -8,6 +8,7 @@
 
 #include <mdf/mdf.hpp>
 
+#include "support/mdf4_builder.hpp"
 #include "support/temp_file.hpp"
 
 #include <gtest/gtest.h>
@@ -85,6 +86,38 @@ TEST(ReadmeExamples, WriteThenRead)
         seen += reader.ChunkSampleCount();
     }
     EXPECT_EQ(seen, 100U);
+}
+
+TEST(ReadmeExamples, ArraysAndStructures)
+{
+    // map[2][3] (uint8, value 10 i + j) and a structure "status" with two uint8 members.
+    mdf::test::Mdf4Builder b(420);
+    const auto ca = b.Ca({.byteBase = 1, .dims = {2, 3}});
+    const auto second = b.Cn({.name = b.Tx("second"), .byteOffset = 7, .bitCount = 8});
+    const auto first = b.Cn({.next = second, .name = b.Tx("first"), .byteOffset = 6, .bitCount = 8});
+    const auto status = b.Cn({.composition = first, .name = b.Tx("status"), .dataType = 10, .byteOffset = 6,
+                              .bitCount = 16});
+    const auto map = b.Cn({.next = status, .composition = ca, .name = b.Tx("map"), .bitCount = 8});
+    const auto cg = b.Cg({.cnFirst = map, .cycleCount = 1, .dataBytes = 8});
+    const std::byte record[] = {std::byte{0},  std::byte{1},  std::byte{2}, std::byte{10},
+                                std::byte{11}, std::byte{12}, std::byte{7}, std::byte{8}};
+    b.Header({.dgFirst = b.Dg({.cgFirst = cg, .data = b.Dt(record)})});
+    const mdf::test::TempFile out(b.Bytes(), ".mf4");
+    const auto file = mdf::File::Open(out.Path());
+
+    // --- Arrays, structures and column storage ---
+    std::ostringstream text_out;
+    const auto map_ch = file.FindChannel("map");
+    if (const auto array = map_ch->Array()) {
+        EXPECT_EQ(array->dimensions, (std::vector<std::uint64_t>{2, 3}));
+        const std::uint64_t indices[] = {1, 2};
+        const std::vector<double> values = map_ch->Element(indices).ReadPhysical();
+        EXPECT_EQ(values, std::vector<double>{12});
+    }
+    for (const auto& member : file.FindChannel("status")->Members()) {
+        text_out << member.Name() << ' ' << member.ReadRaw().size() << '\n';
+    }
+    EXPECT_EQ(text_out.str(), "first 1\nsecond 1\n");
 }
 
 } // namespace

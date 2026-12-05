@@ -9,9 +9,12 @@
 #include "detail/access.hpp"
 #include "detail/data/channel_reader.hpp"
 #include "detail/file_impl.hpp"
+#include "detail/model/resolve.hpp"
 #include "detail/util/cancellation.hpp"
 
+#include <algorithm>
 #include <format>
+#include <memory>
 #include <utility>
 
 namespace mdf {
@@ -20,8 +23,19 @@ namespace detail {
 
 struct SampleReaderImpl
 {
+    /// Records of one channel group (or array element) read for the entries.
+    struct Source
+    {
+        const model::ChannelGroup* cg;
+        RecordSelector selector;
+        GroupReader reader;
+        ViewBuffer scratch;
+        std::span<const std::byte> records;
+    };
+
     struct Entry
     {
+        std::size_t source;
         ChannelDecoder decoder;
         Converter converter;
         std::vector<double> raw;
@@ -29,34 +43,70 @@ struct SampleReaderImpl
         std::vector<std::uint8_t> invalid;
     };
 
+    static bool SameSelector(const RecordSelector& a, const RecordSelector& b) noexcept
+    {
+        return a.dataLink == b.dataLink && a.unsortedGroup == b.unsortedGroup && a.cycleCount == b.cycleCount;
+    }
+
+    static std::pair<model::Index, model::Index> KeyOf(const model::File& file, const model::DataGroup* dg,
+                                                       const model::ChannelGroup* cg) noexcept
+    {
+        const auto d = static_cast<model::Index>(dg - file.dataGroups.data());
+        const auto g = static_cast<model::Index>(cg - dg->channelGroups.data());
+        return model::LogicalGroupOf(file, d, g);
+    }
+
     SampleReaderImpl(const Access::ChannelParts& group, std::span<const mdf::Channel> channels, SampleRange range,
                      std::size_t chunk_size)
-        : diagnostics(group.file->logger), reader(*group.file, *group.dg, *group.cg, diagnostics, std::stop_token{}),
-          next(range.first), end(range.first + reader.ClipCount(range.first, range.count)),
-          chunk(std::max<std::size_t>(chunk_size, 1U))
+        : diagnostics(group.file->logger), chunk(std::max<std::size_t>(chunk_size, 1U))
     {
+        const auto& file = *group.file;
+        const auto logical = KeyOf(file.model, group.dg, group.cg);
+        const auto source_for = [&](const model::DataGroup* dg, const model::ChannelGroup* cg,
+                                    const RecordSelector& selector) {
+            for (std::size_t i = 0; i < sources.size(); ++i) {
+                if (sources[i]->cg == cg && SameSelector(sources[i]->selector, selector)) {
+                    return i;
+                }
+            }
+            sources.push_back(std::make_unique<Source>(
+                Source{cg, selector, GroupReader(file, *dg, *cg, diagnostics, std::stop_token{}, selector), {}, {}}));
+            return sources.size() - 1U;
+        };
+        (void)source_for(group.dg, group.cg, {});
+
         entries.reserve(channels.size());
         for (const auto& channel : channels) {
             const auto parts = Access::Parts(channel);
-            if (parts.cg != group.cg) {
+            if (parts.file != group.file || (parts.cg != group.cg && KeyOf(file.model, parts.dg, parts.cg) != logical)) {
                 throw Error(errc::InvalidArgument,
                             std::format("channel '{}' does not belong to the channel group", parts.ch->name));
             }
-            ChannelDecoder decoder(*parts.dg, *parts.cg, *parts.ch);
+            const auto layout = ResolveElement(file.model, *parts.dg, *parts.cg, *parts.ch, parts.element);
+            model::Channel shifted = *parts.ch;
+            shifted.byteOffset = static_cast<std::uint32_t>(std::int64_t{shifted.byteOffset} + layout.byteDelta);
+            shifted.invalidationBitPos = static_cast<std::uint32_t>(shifted.invalidationBitPos + layout.bitDelta);
+            ChannelDecoder decoder(*parts.dg, *parts.cg, shifted);
             if (!decoder.IsNumeric()) {
                 throw Error(
                     errc::InvalidArgument,
                     std::format("channel '{}' is not numeric; use Channel::ReadText or ReadBytes", parts.ch->name));
             }
-            Converter converter(parts.file->model, parts.ch->conversion, decoder.IsInteger(), diagnostics);
-            entries.push_back({std::move(decoder), std::move(converter), {}, {}, {}});
+            Converter converter(file.model, parts.ch->conversion, decoder.IsInteger(), diagnostics);
+            const std::size_t source = source_for(parts.dg, parts.cg, layout.selector);
+            entries.push_back({source, std::move(decoder), std::move(converter), {}, {}, {}});
         }
+        Seek(range);
     }
 
     void Seek(SampleRange range)
     {
         next = range.first;
-        end = range.first + reader.ClipCount(range.first, range.count);
+        std::uint64_t count = range.count;
+        for (const auto& s : sources) {
+            count = s->reader.ClipCount(range.first, count);
+        }
+        end = range.first + count;
     }
 
     bool Next(const std::stop_token& stop)
@@ -72,10 +122,13 @@ struct SampleReaderImpl
             return false;
         }
         const auto n = static_cast<std::size_t>(std::min<std::uint64_t>(chunk, end - next));
-        const auto records = reader.Records(next, n, scratch);
-        const std::byte* base = records.data();
-        const std::size_t record_size = reader.RecordSize();
+        for (auto& s : sources) {
+            s->records = s->reader.Records(next, n, s->scratch);
+        }
         for (auto& e : entries) {
+            const auto& s = *sources[e.source];
+            const std::byte* base = s.records.data();
+            const std::size_t record_size = s.reader.RecordSize();
             e.raw.resize(n);
             e.physical.resize(n);
             e.invalid.resize(n);
@@ -105,11 +158,10 @@ struct SampleReaderImpl
     }
 
     Diagnostics diagnostics;
-    GroupReader reader;
+    std::vector<std::unique_ptr<Source>> sources;
     std::vector<Entry> entries;
-    ViewBuffer scratch;
-    std::uint64_t next;
-    std::uint64_t end;
+    std::uint64_t next = 0;
+    std::uint64_t end = 0;
     std::size_t chunk;
     std::uint64_t chunkFirst = 0;
     std::size_t chunkCount = 0;

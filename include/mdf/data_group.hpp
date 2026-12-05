@@ -41,7 +41,13 @@ public:
     [[nodiscard]] mdf::Channel Channel(std::size_t index) const;
     [[nodiscard]] std::vector<mdf::Channel> Channels() const;
     /// The master (time) channel, preferring sync type "time" if several exist.
+    /// A group with a remote master (column-oriented storage) has the master
+    /// of its main group.
     [[nodiscard]] std::optional<mdf::Channel> Master() const noexcept;
+    /// The main group of the logical group this group belongs to (MDF 4.2
+    /// remote master, cg_cg_master); nullopt if this group is not linked to one.
+    /// All groups of a logical group have the same samples.
+    [[nodiscard]] std::optional<mdf::ChannelGroup> MainGroup() const noexcept;
     [[nodiscard]] std::optional<mdf::Channel> FindChannel(std::string_view name) const noexcept;
     [[nodiscard]] std::optional<SourceInfo> Source() const noexcept;
 
@@ -75,7 +81,7 @@ public:
     [[nodiscard]] std::string_view CommentXml() const noexcept;
     /// Size of the record ID in bytes (0, 1, 2, 4 or 8).
     [[nodiscard]] std::uint8_t RecordIdSize() const noexcept;
-    /// True if the data group holds at most one channel group (no record IDs needed).
+    /// True if the data group holds records of one kind only (no record IDs needed).
     [[nodiscard]] bool IsSorted() const noexcept;
 
     [[nodiscard]] std::size_t ChannelGroupCount() const noexcept;

@@ -171,4 +171,36 @@ std::string_view ToString(BusType value) noexcept
     return "unknown";
 }
 
+std::string_view ToString(ArrayType value) noexcept
+{
+    switch (value) {
+    case ArrayType::Array:
+        return "array";
+    case ArrayType::ScalingAxis:
+        return "scaling_axis";
+    case ArrayType::LookUp:
+        return "look_up";
+    case ArrayType::IntervalAxis:
+        return "interval_axis";
+    case ArrayType::ClassificationResult:
+        return "classification_result";
+    }
+    return "unknown";
+}
+
+std::string_view ToString(ArrayStorage value) noexcept
+{
+    switch (value) {
+    case ArrayStorage::CnTemplate:
+        return "cn_template";
+    case ArrayStorage::CgTemplate:
+        return "cg_template";
+    case ArrayStorage::DgTemplate:
+        return "dg_template";
+    case ArrayStorage::ChannelReferences:
+        return "channel_references";
+    }
+    return "unknown";
+}
+
 } // namespace mdf

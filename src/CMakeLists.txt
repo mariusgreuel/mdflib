@@ -17,6 +17,7 @@ add_library(mdflib_obj OBJECT
     api/channel.cpp
     api/channel_data.cpp
     api/file.cpp
+    api/composition.cpp
     api/groups.cpp
     api/sample_reader.cpp
     api/types.cpp
@@ -41,6 +42,7 @@ add_library(mdflib_obj OBJECT
     detail/mdf4/block.cpp
     detail/mdf4/parser.cpp
     detail/mdf4/writer.cpp
+    detail/model/resolve.cpp
     detail/util/text.cpp
 )
 
