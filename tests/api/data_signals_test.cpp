@@ -135,6 +135,10 @@ TEST_P(ColumnStorageIo, ListDataWithInvalidationAndRemoteMaster)
     EXPECT_FALSE(main.MainGroup());
     ASSERT_TRUE(group.MainGroup());
     EXPECT_EQ(group.MainGroup()->Name(), "columns");
+    EXPECT_TRUE(*group.MainGroup() == main);
+    EXPECT_FALSE(group == main);
+    EXPECT_TRUE(f.DataGroup(1) == f.DataGroup(1));
+    EXPECT_FALSE(f.DataGroup(0) == f.DataGroup(1));
     ASSERT_TRUE(group.Master());
     EXPECT_EQ(group.Master()->Name(), "time");
 
@@ -774,6 +778,11 @@ TEST(Compositions, ArrayOfStructures)
     const auto a = *f.FindChannel("a");
     EXPECT_EQ(a.ElementCount(), 3U);
     EXPECT_EQ(a.Element(1).ReadRaw(), (std::vector<double>{100, 101}));
+    EXPECT_TRUE(a.Element(1) == a.Element(1));
+    EXPECT_FALSE(a.Element(1) == a.Element(2));
+    EXPECT_FALSE(a.Element(1) == a);
+    EXPECT_TRUE(*members[0].Parent() == s_ch.Element(2));
+    EXPECT_TRUE(members[0].Group() == s_ch.Group());
 }
 
 TEST(Compositions, CgTemplateArray)

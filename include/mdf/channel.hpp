@@ -136,6 +136,10 @@ public:
     /// The size channel of an MLSD or VLSC channel.
     [[nodiscard]] std::optional<mdf::Channel> SizeChannel() const noexcept;
 
+    /// True if both handles refer to the same channel (and the same array
+    /// element) of the same file.
+    friend bool operator==(const Channel&, const Channel&) noexcept = default;
+
     // --- Data access ------------------------------------------------------------
 
     /// Number of samples available for reading (cg_cycle_count, limited to the

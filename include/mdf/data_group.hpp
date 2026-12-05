@@ -60,6 +60,9 @@ public:
     /// Throws errc::InvalidArgument if the group has no numeric master.
     [[nodiscard]] SampleRange FindSampleRange(double begin, double end, std::stop_token stop = {}) const;
 
+    /// True if both handles refer to the same channel group of the same file.
+    friend bool operator==(const ChannelGroup&, const ChannelGroup&) noexcept = default;
+
 private:
     friend struct detail::Access;
     ChannelGroup(const detail::FileImpl* file, const detail::model::DataGroup* dg,
@@ -88,6 +91,9 @@ public:
     /// Throws mdf::Error(errc::OutOfRange) if index >= ChannelGroupCount().
     [[nodiscard]] mdf::ChannelGroup ChannelGroup(std::size_t index) const;
     [[nodiscard]] std::vector<mdf::ChannelGroup> ChannelGroups() const;
+
+    /// True if both handles refer to the same data group of the same file.
+    friend bool operator==(const DataGroup&, const DataGroup&) noexcept = default;
 
 private:
     friend struct detail::Access;

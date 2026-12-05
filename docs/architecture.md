@@ -130,7 +130,9 @@ into the immutable model (and, for data access, the `FileImpl` and parent groups
 valid while the `File` (or a `File` it was moved into) lives. Their constructors are private;
 `detail::Access` creates them and exposes their internals to the implementation. Collections
 are returned as `std::vector` of handles, alongside count + index accessors that throw
-`errc::OutOfRange`.
+`errc::OutOfRange`. `DataGroup`, `ChannelGroup` and `Channel` compare equal (`==`) when they refer
+to the same object of the same file (a `Channel` also to the same array element), e.g. to find
+the group that `ChannelGroup::MainGroup()` returns.
 
 ### Time ranges [done]
 - `ChannelGroup::FindSampleRange(begin, end)` → `SampleRange` of master values in [begin, end):
