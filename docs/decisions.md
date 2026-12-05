@@ -16,7 +16,7 @@ relevant section; do not silently change existing ones — mark them *superseded
 | R6 | Third-party libraries | git submodules: zlib-ng, zstd, lz4, pugixml, googletest. |
 | R7 | Cancellation token | `std::stop_token` (C++20). |
 | R8 | Data access API | Range reads (into `std::vector` or caller-provided `std::span`; raw, physical or text values) **plus** chunked streaming over the same engine; several channels of one channel group can be read in one pass. |
-| R9 | MDF4 output version | 4.10 by default; automatically raised to 4.30 if a 4.30 feature is used (ZStd/LZ4). Can be overridden. |
+| R9 | MDF4 output version | 4.10 by default; automatically raised to 4.30 if a 4.30 feature is used (ZStd/LZ4). Can be overridden. Selectable versions: 4.00, 4.10, 4.11, 4.20, 4.30, and MDF 3.00, 3.01, 3.10, 3.20, 3.30 (D21). |
 | R10 | Build outputs / toolchains | Static and shared (`BUILD_SHARED_LIBS`), CMake install + package config. MSVC 2022+, GCC 13+, Clang 17+ / AppleClang 15+. |
 
 ## 2. Design decisions
@@ -272,8 +272,11 @@ An invalid formula is logged once, and its values evaluate to NaN.
   description; Vector CAN → bus CAN: name = message, path = sender). TR, SR, CD and PR blocks are
   reported once and skipped. Block sizes smaller than the spec minimum throw `FormatError`;
   fields added by later versions are read only when the block is long enough.
-- **Writer (version 3.30 only):** shares the record building with MDF 4; only the output differs
-  (`detail/mdf3/writer.cpp`).
+- **Writer (versions 3.00, 3.01, 3.10, 3.20, 3.30; originally 3.30 only):** shares the record
+  building with MDF 4; only the output differs (`detail/mdf3/writer.cpp`). The version decides
+  the version-dependent fields: big-endian data types need 3.10, the HD time stamp and time
+  quality are written from 3.20 (before, files are limited to 2 GiB because LINKs are signed),
+  the CG sample reduction link and the ID code page from 3.30.
   - Each data group's records must be one contiguous region, since MDF 3 has no data lists. The
     first group that flushes a block writes straight into the file. Other groups spool to
     temporary files next to the output (`<file>.~mdflib<N>.tmp`), which `Finalize()` appends

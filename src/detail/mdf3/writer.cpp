@@ -27,7 +27,9 @@ constexpr std::uint64_t hd_offset = 64;
 constexpr std::size_t block_header_size = 4;
 constexpr std::size_t max_block_size = 65535;
 constexpr std::size_t cc_fixed_size = 46;
+// LINKs are unsigned since MDF 3.20 (4 GiB), signed before (2 GiB).
 constexpr std::uint64_t max_file_size = std::numeric_limits<std::uint32_t>::max();
+constexpr std::uint64_t max_file_size_signed = std::numeric_limits<std::int32_t>::max();
 constexpr std::uint32_t max_start_offset_bytes = 8191; // start offset in bits is a UINT16
 
 [[noreturn]] void Invalid(std::string_view message)
@@ -175,9 +177,15 @@ CivilTime FormatCivil(std::int64_t ns)
 
 } // namespace
 
-void ValidateMdf3Channel(const ChannelSpec& spec)
+void ValidateMdf3Channel(const ChannelSpec& spec, std::uint16_t version)
 {
     const auto fail = [&](std::string_view what) { Invalid(std::format("channel '{}': {}", spec.name, what)); };
+    if (version < 310 &&
+        (spec.dataType == DataType::UnsignedBe || spec.dataType == DataType::SignedBe ||
+         spec.dataType == DataType::FloatBe)) {
+        fail(std::format("big-endian values require MDF 3.10 or later (writing {}.{:02})", version / 100,
+                         version % 100));
+    }
 
     switch (spec.type) {
     case ChannelType::FixedLength:
@@ -446,7 +454,9 @@ std::uint64_t WriterGroup::FinalizeMdf3(std::uint64_t next_dg)
     c.U16(static_cast<std::uint16_t>(m_channels.size()));
     c.U16(static_cast<std::uint16_t>(m_dataBytes));
     c.U32(static_cast<std::uint32_t>(m_records));
-    c.U32(0); // SR
+    if (w.FileVersion().number >= 330) {
+        c.U32(0); // SR (since 3.30)
+    }
     const std::uint32_t cg = w.WriteBlock3("CG", cg_data);
 
     std::vector<std::byte> dg_data;
@@ -465,9 +475,11 @@ std::uint64_t WriterGroup::FinalizeMdf3(std::uint64_t next_dg)
 
 void WriterImpl::CheckFileSize3(std::uint64_t end)
 {
-    if (end > max_file_size) {
+    const bool signed_links = m_version.number < 320;
+    if (end > (signed_links ? max_file_size_signed : max_file_size)) {
         m_failed = true;
-        throw Error(errc::UnsupportedFeature, "MDF 3 files are limited to 4 GiB");
+        throw Error(errc::UnsupportedFeature,
+                    signed_links ? "MDF 3 files before version 3.20 are limited to 2 GiB" : "MDF 3 files are limited to 4 GiB");
     }
 }
 
@@ -535,12 +547,12 @@ void WriterImpl::WriteIdBlock3(bool finalized)
     std::vector<std::byte> id;
     ByteWriter w(id);
     w.FixedString(finalized ? "MDF     " : "UnFinMF ", 8);
-    w.FixedString("3.30    ", 8);
+    w.FixedString(std::format("{}.{:02}", m_version.MajorNumber(), m_version.MinorNumber()), 8);
     w.FixedString(m_options.programId, 8);
     w.U16(0);    // default byte order: little endian
     w.U16(0);    // IEEE 754 floating-point format
-    w.U16(330);  // version
-    w.U16(1252); // code page of the texts
+    w.U16(m_version.number);
+    w.U16(m_version.number >= 330 ? 1252U : 0U); // code page of the texts (since 3.30)
     w.Zeros(28);
     w.U16(0);
     w.U16(finalized ? 0U : 0x0001U); // custom: metadata not written yet (mdflib)
@@ -585,6 +597,9 @@ std::vector<std::byte> WriterImpl::HeaderData3(std::uint32_t dg_first, std::uint
     w.FixedString(civil.time, 8);
     for (const char* key : {"author", "department", "project", "subject"}) {
         FixedText(w, property(key), 32);
+    }
+    if (m_version.number < 320) {
+        return data; // time stamp and time quality since 3.20
     }
     w.U64(stamp > 0 ? static_cast<std::uint64_t>(stamp) : 0U);
     w.I16(offset_h);

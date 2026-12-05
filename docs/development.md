@@ -148,9 +148,10 @@ Then run the full test matrix and update D9 in [decisions.md](decisions.md).
 
 ## Tools
 
-`mdfgen [--records N] [--compression none|deflate|zstd|lz4] [--no-transpose] [--block-size BYTES] [--text] [--mdf3] [--columns] [--channels N] <file>`
+`mdfgen [--records N] [--compression none|deflate|zstd|lz4] [--no-transpose] [--block-size BYTES] [--text] [--mdf3 | --version X.YY] [--columns] [--channels N] <file>`
 writes a synthetic file (time, counter, sine, optional text) for benchmarks and interoperability
-checks. `--columns` writes column-oriented storage (MDF 4.20+), `--channels N` adds N uint32
+checks. `--version X.YY` selects the MDF version (3.00 .. 3.30, 4.00 .. 4.30; `--mdf3` = 3.30).
+`--columns` writes column-oriented storage (MDF 4.20+), `--channels N` adds N uint32
 channels `c0`..`c(N-1)`.
 
 `mdfdump [--verbose] [--buffered] [--values N] [--scan] [--read CHANNEL] <file>` (built with

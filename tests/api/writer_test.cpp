@@ -253,6 +253,58 @@ TEST(Writer, VersionSelection)
     EXPECT_EQ(WrittenVersion({.compression = {.algorithm = CompressionAlgorithm::Lz4}}), mdf::Version{430});
     EXPECT_EQ(WrittenVersion({.version = mdf::Version{400}}), mdf::Version{400});
     EXPECT_EQ(WrittenVersion({.version = mdf::Version{420}}), mdf::Version{420});
+    for (const std::uint16_t v : std::initializer_list<std::uint16_t>{300, 301, 310, 320, 330, 400, 410, 411, 420, 430}) {
+        EXPECT_EQ(WrittenVersion({.version = mdf::Version{v}}), mdf::Version{v});
+    }
+}
+
+TEST(Writer, EveryVersionRoundTrips)
+{
+    for (const std::uint16_t v : std::initializer_list<std::uint16_t>{300, 301, 310, 320, 330, 400, 410, 411, 420, 430}) {
+        const TempFile file(v < 400 ? ".mdf" : ".mf4");
+        const auto start = mdf::TimePoint{std::chrono::nanoseconds{1'700'000'000'000'000'000}};
+        {
+            auto writer = mdf::Writer::Create(file.Path(), {.version = mdf::Version{v}});
+            writer.SetStartTime(start);
+            writer.SetAuthor("me");
+            auto group = writer.AddChannelGroup("g");
+            const auto t = group.AddChannel(ChannelSpec::Time());
+            const auto x = group.AddChannel(ChannelSpec::Numeric("x", mdf::DataType::SignedLe, 16));
+            const auto y = group.AddChannel(ChannelSpec::Numeric(
+                "y", v >= 310 ? mdf::DataType::UnsignedBe : mdf::DataType::UnsignedLe, 32));
+            for (int i = 0; i < 100; ++i) {
+                group.SetValue(t, 0.01 * i);
+                group.SetValue(x, -i);
+                group.SetValue(y, 1000 + i);
+                group.AppendRecord();
+            }
+            writer.Finalize();
+        }
+        mdf::test::RecordingLogger log;
+        const auto f = mdf::File::Open(file.Path(), {.logger = &log});
+        EXPECT_EQ(f.Version().number, v);
+        EXPECT_EQ(f.Header().Author(), "me");
+        EXPECT_EQ(f.FindChannel("x")->ReadRaw()[99], -99.0) << v;
+        EXPECT_EQ(f.FindChannel("y")->ReadRaw()[99], 1099.0) << v;
+        EXPECT_DOUBLE_EQ(f.FindChannel("time")->ReadPhysical()[50], 0.5);
+        if (v >= 320) { // MDF 3 before 3.20 stores the start time to the second, as local time
+            EXPECT_EQ(f.Header().StartTime(), start) << v;
+        }
+        EXPECT_EQ(log.CountAtLeast(mdf::Severity::Warning), 0U) << v;
+    }
+}
+
+TEST(Writer, OldMdf3VersionsRejectBigEndianValues)
+{
+    const TempFile file(".mdf");
+    auto writer = mdf::Writer::Create(file.Path(), {.version = mdf::Version{301}});
+    auto group = writer.AddChannelGroup("g");
+    try {
+        (void)group.AddChannel(ChannelSpec::Numeric("be", mdf::DataType::FloatBe, 64));
+        ADD_FAILURE() << "accepted";
+    } catch (const mdf::Error& e) {
+        EXPECT_EQ(e.code(), mdf::errc::InvalidArgument) << e.what();
+    }
 }
 
 TEST(Writer, InvalidOptionsAreRejectedBeforeCreatingTheFile)
@@ -272,7 +324,10 @@ TEST(Writer, InvalidOptionsAreRejectedBeforeCreatingTheFile)
     expect({.version = mdf::Version{400}, .compression = {.algorithm = CompressionAlgorithm::Deflate}},
            mdf::errc::InvalidArgument);
     expect({.version = mdf::Version{440}}, mdf::errc::InvalidArgument);
-    expect({.version = mdf::Version{320}}, mdf::errc::InvalidArgument);
+    expect({.version = mdf::Version{290}}, mdf::errc::InvalidArgument);
+    expect({.version = mdf::Version{305}}, mdf::errc::InvalidArgument);
+    expect({.version = mdf::Version{415}}, mdf::errc::InvalidArgument);
+    expect({.version = mdf::Version{320}, .layout = mdf::DataLayout::Column}, mdf::errc::InvalidArgument);
     expect({.version = mdf::Version{330}, .compression = {.algorithm = CompressionAlgorithm::Deflate}},
            mdf::errc::InvalidArgument);
     expect({.blockSize = 0}, mdf::errc::InvalidArgument);

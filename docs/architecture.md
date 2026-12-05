@@ -11,7 +11,7 @@ Rationale for the choices is in [decisions.md](decisions.md).
 |   File, DataGroup, ChannelGroup, Channel, Conversion,           |
 |   SourceInfo, Header, HistoryEntry, SampleReader,               |
 |   Error, Logger                                          [done] |
-|   Writer, ChannelGroupWriter (MDF 4.x and 3.30)          [done] |
+|   Writer, ChannelGroupWriter (MDF 4.x and 3.x)           [done] |
 +-----------------------------------------------------------------+
 | Version-neutral model (mdf::detail::model)               [done] |
 +--------------------------+--------------------------------------+
@@ -61,7 +61,7 @@ tests/
   support/                test helpers: TempFile, RecordingLogger, Mdf4Builder, Mdf3Builder
   package/                consumer project for find_package(mdflib)
 examples/mdfdump/         prints the structure and metadata of a file
-examples/mdfgen/          writes synthetic files (MDF 4 or 3.30)
+examples/mdfgen/          writes synthetic files (MDF 4 or 3)
 docs/                     this documentation
 .github/workflows/ci.yml  CI matrix
 ```
@@ -139,7 +139,7 @@ are returned as `std::vector` of handles, alongside count + index accessors that
 Writer API (implemented, `mdf/writer.hpp`): `Writer::Create(path, WriterOptions{version,
 compression, blockSize, programId, logger, stop})`, header setters, `AddChannelGroup()` →
 `ChannelGroupWriter` with `AddChannel(ChannelSpec)`, `Set*` per channel, `AppendRecord()`, and
-`Finalize()`. The destructor finalizes, but never throws. `Version{330}` writes MDF 3.30.
+`Finalize()`. The destructor finalizes, but never throws. `Version{300}` .. `Version{330}` write MDF 3; `WriterOptions::version` lists the supported versions.
 
 ## 5. Foundation (implemented)
 

@@ -149,7 +149,7 @@ reading one channel of a wide group reads only that channel's blocks.
 ```cpp
 mdf::WriterOptions options;
 options.compression = {.algorithm = mdf::CompressionAlgorithm::Zstd};  // MDF 4.30, transposed
-// options.version = mdf::Version{330};                                // or an MDF 3.30 file
+// options.version = mdf::Version{330};                                // or an MDF 3 file (3.00 .. 3.30)
 
 auto writer = mdf::Writer::Create("out.mf4", options);
 writer.SetAuthor("me");
@@ -173,7 +173,7 @@ Data is streamed to disk in blocks while records are appended; memory stays boun
 
 - `mdfdump [--verbose] [--values N] [--scan] [--read CHANNEL] <file>` prints the structure,
   values, or streams all numeric channels (throughput); `--read` times reading one channel.
-- `mdfgen [--records N] [--compression ...] [--mdf3] [--columns] [--channels N] <file>` writes
+- `mdfgen [--records N] [--compression ...] [--mdf3 | --version X.YY] [--columns] [--channels N] <file>` writes
   a synthetic file, optionally column-oriented and with N extra channels.
 
 ### API documentation

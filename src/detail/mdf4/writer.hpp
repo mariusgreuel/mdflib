@@ -33,9 +33,10 @@ class WriterImpl;
 
 inline constexpr std::uint32_t mdf3_max_record_size = 65535;
 
-/// MDF 3 restrictions on channel specifications (detail/mdf3/writer.cpp);
+/// MDF 3 restrictions on channel specifications for file version `version`
+/// (detail/mdf3/writer.cpp);
 /// throws errc::InvalidArgument.
-void ValidateMdf3Channel(const ChannelSpec& spec);
+void ValidateMdf3Channel(const ChannelSpec& spec, std::uint16_t version);
 
 /// A data block written to the file and its uncompressed size.
 struct WrittenBlock

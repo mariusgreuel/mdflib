@@ -51,9 +51,11 @@ struct Compression
 
 struct WriterOptions
 {
-    /// MDF version to write (400..430). If unset: 4.10, or 4.30 when the
-    /// compression requires it. An explicit version too old for the selected
-    /// compression is rejected.
+    /// MDF version to write: 3.00, 3.01, 3.10, 3.20, 3.30 (MDF 3) or 4.00, 4.10,
+    /// 4.11, 4.20, 4.30 (MDF 4). If unset: 4.10, or the oldest version the
+    /// compression or layout requires. An explicit version too old for the
+    /// selected compression or layout is rejected. MDF 3 before 3.10 has no
+    /// big-endian values, before 3.20 no start time stamp and a 2 GiB limit.
     std::optional<Version> version{};
     Compression compression{};
     /// Uncompressed size of each data block in bytes (records are never split).

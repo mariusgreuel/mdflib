@@ -386,7 +386,7 @@ std::size_t WriterGroup::AddChannel(const ChannelSpec& spec)
     }
     const bool mdf3 = m_writer->IsMdf3();
     if (mdf3) {
-        ValidateMdf3Channel(spec);
+        ValidateMdf3Channel(spec, m_writer->FileVersion().number);
     } else if (spec.conversion) {
         ValidateConversion(*spec.conversion);
     }
@@ -963,9 +963,12 @@ Version CheckOptions(const WriterOptions& options)
         return Version{std::max<std::uint16_t>(410, required)};
     }
     const std::uint16_t v = options.version->number;
+    const auto supported = [](std::initializer_list<std::uint16_t> versions, std::uint16_t number) {
+        return std::find(versions.begin(), versions.end(), number) != versions.end();
+    };
     if (v >= 300 && v < 400) {
-        if (v != 330) {
-            Invalid(std::format("cannot write MDF version {}; MDF 3 output is version 3.30", v));
+        if (!supported({300, 301, 310, 320, 330}, v)) {
+            Invalid(std::format("cannot write MDF version {}; MDF 3 output is version 3.00, 3.01, 3.10, 3.20 or 3.30", v));
         }
         if (options.compression.algorithm != CompressionAlgorithm::None) {
             Invalid("MDF 3 does not support compression");
@@ -975,8 +978,8 @@ Version CheckOptions(const WriterOptions& options)
         }
         return *options.version;
     }
-    if (v < 400 || v > 430) {
-        Invalid(std::format("cannot write MDF version {}", v));
+    if (!supported({400, 410, 411, 420, 430}, v)) {
+        Invalid(std::format("cannot write MDF version {}; MDF 4 output is version 4.00, 4.10, 4.11, 4.20 or 4.30", v));
     }
     if (v < required) {
         Invalid(std::format("the selected compression or layout requires MDF version {} or later", required));

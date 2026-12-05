@@ -7,11 +7,12 @@
 // interoperability checks).
 //
 // Usage: mdfgen [--records N] [--compression none|deflate|zstd|lz4] [--no-transpose]
-//               [--block-size BYTES] [--text] [--mdf3] [--columns] [--channels N] <file>
+//               [--block-size BYTES] [--text] [--mdf3 | --version X.YY] [--columns] [--channels N] <file>
 //
 // Channel group "synthetic": time (float64 master, 1 ms raster), counter
 // (uint32), sine (int16 with linear conversion), optional text (VLSD; with
-// --mdf3 a fixed-length 16-byte string). With --columns (MDF 4.20+) every
+// MDF 3 a fixed-length 16-byte string). --version selects the MDF version (3.00 .. 3.30,
+// 4.00 .. 4.30); --mdf3 is short for --version 3.30. With --columns (MDF 4.20+) every
 // channel but the master is stored in a channel group of its own (column-oriented
 // storage, LD/DV/DI blocks). --channels N adds N uint32 channels c0..c(N-1)
 // (benchmarks of wide groups).
@@ -33,7 +34,7 @@ namespace {
 int Usage()
 {
     std::cerr << "usage: mdfgen [--records N] [--compression none|deflate|zstd|lz4] [--no-transpose]\n"
-                 "              [--block-size BYTES] [--text] [--mdf3] [--columns]\n"
+                 "              [--block-size BYTES] [--text] [--mdf3 | --version X.YY] [--columns]\n"
                  "              [--channels N] <file>\n";
     return 2;
 }
@@ -73,6 +74,18 @@ int main(int argc, char** argv)
             options.compression.transpose = false;
         } else if (arg == "--mdf3") {
             options.version = mdf::Version{330};
+        } else if (arg == "--version" && has_value) {
+            const std::string_view value = argv[++i]; // "4.20" or "420"
+            std::string digits;
+            for (const char c : value) {
+                if (c != '.') {
+                    digits += c;
+                }
+            }
+            if (digits.size() != 3 || digits.find_first_not_of("0123456789") != std::string::npos) {
+                return Usage();
+            }
+            options.version = mdf::Version{static_cast<std::uint16_t>(std::stoi(digits))};
         } else if (arg == "--columns") {
             options.layout = mdf::DataLayout::Column;
         } else if (arg == "--text") {
@@ -100,7 +113,7 @@ int main(int argc, char** argv)
         auto sine_spec = mdf::ChannelSpec::Numeric("sine", mdf::DataType::SignedLe, 16);
         sine_spec.conversion = mdf::ConversionSpec::Linear(0.0, 1.0 / 32767.0);
         const auto sine = group.AddChannel(sine_spec);
-        const auto label = text ? group.AddChannel(mdf::ChannelSpec::Text("label", options.version ? 16U : 0U)) : 0;
+        const auto label = text ? group.AddChannel(mdf::ChannelSpec::Text("label", options.version && options.version->MajorNumber() == 3 ? 16U : 0U)) : 0;
         std::vector<std::size_t> extra_channels;
         for (std::size_t c = 0; c < extra; ++c) {
             extra_channels.push_back(group.AddChannel(
